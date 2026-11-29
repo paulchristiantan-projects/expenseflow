@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+﻿import { useMemo, useState, useEffect } from "react";
 import { useStore } from "./useStore";
 import { useAuth } from "./useAuth";
 import { useSharedHouse, registerUserLookup } from "./useSharedHouse";
@@ -10,6 +10,7 @@ import Dashboard    from "./components/Dashboard";
 import Transactions from "./components/Transactions";
 import BulkImport   from "./components/BulkImport";
 import YearSummary  from "./components/YearSummary";
+import PersonalPage from "./components/PersonalPage";
 import Budget       from "./components/Budget";
 import Loans        from "./components/Loans";
 import Debts        from "./components/Debts";
@@ -24,11 +25,11 @@ import HouseExpenses, { HouseBulkImport, HouseMonthlySummary } from "./component
 import HouseDashboard from "./components/HouseDashboard";import SharedHouse  from "./components/SharedHouse";
 import Travel        from "./components/Travel";
 import CreditCards  from "./components/CreditCards";
-import { applyAccent, DEFAULT_ACCENT } from "./accents";
+import { applyAccent, DEFAULT_ACCENT, ACCENTS } from "./accents";
 import MonthPicker from "./components/MonthPicker";
 import {
   IconHome, IconTransactions, IconYear,
-  IconImport, IconProfile, IconLogout, IconLeaf, IconPlus, IconBudget, IconHouse, IconTravel, IconLoan, IconDebt, IconSalary, IconCreditCard,
+  IconImport, IconProfile, IconLogout, IconLeaf, IconPlus, IconBudget, IconHouse, IconTravel, IconLoan, IconDebt, IconSalary, IconCreditCard, IconKuwi,
 } from "./components/Icons";
 
 function getGreeting() {
@@ -38,6 +39,103 @@ function getGreeting() {
   return "Good evening";
 }
 
+// ── Kuwi animated splash screen ──────────────────────────────────────────────
+function KuwiSplash({ message }) {
+  return (
+    <div className="loading" style={{ background: "#fff", flexDirection: "column" }}>
+      <div className="kuwi-outlined-wrap">
+        <svg className="kuwi-outlined-owl" viewBox="0 0 300 420"
+          fill="none" xmlns="http://www.w3.org/2000/svg"
+          style={{ overflow: "visible" }}>
+
+          {/* === BRANCH === */}
+          <path d="M5 390 Q150 380 295 390" stroke="#7A4E2D" strokeWidth="18" strokeLinecap="round" fill="none"/>
+          <path d="M5 390 Q150 384 295 390" stroke="#A0682A" strokeWidth="7" strokeLinecap="round" fill="none"/>
+
+          {/* === LEGS connected to body === */}
+          <path d="M134 358 L130 388" stroke="#E8841A" strokeWidth="8" strokeLinecap="round"/>
+          <path d="M130 388 L114 402" stroke="#E8841A" strokeWidth="5" strokeLinecap="round"/>
+          <path d="M130 388 L123 405" stroke="#E8841A" strokeWidth="5" strokeLinecap="round"/>
+          <path d="M130 388 L133 404" stroke="#E8841A" strokeWidth="5" strokeLinecap="round"/>
+          <path d="M130 388 L144 398" stroke="#E8841A" strokeWidth="5" strokeLinecap="round"/>
+          <path d="M166 358 L170 388" stroke="#E8841A" strokeWidth="8" strokeLinecap="round"/>
+          <path d="M170 388 L154 402" stroke="#E8841A" strokeWidth="5" strokeLinecap="round"/>
+          <path d="M170 388 L163 405" stroke="#E8841A" strokeWidth="5" strokeLinecap="round"/>
+          <path d="M170 388 L173 404" stroke="#E8841A" strokeWidth="5" strokeLinecap="round"/>
+          <path d="M170 388 L184 398" stroke="#E8841A" strokeWidth="5" strokeLinecap="round"/>
+
+          {/* === LEFT WING — wider, more visible === */}
+          <g style={{ transformOrigin: "88px 192px", transform: "rotate(4deg)" }}>
+            <path d="M88 192 C58 218 44 278 50 330 C66 342 102 338 116 318 C120 278 112 226 88 192Z" fill="#6B3A2A"/>
+            <path d="M62 254 Q82 240 112 244" stroke="#A05030" strokeWidth="2.8" fill="none" strokeLinecap="round"/>
+            <path d="M58 284 Q79 270 110 274" stroke="#A05030" strokeWidth="2.6" fill="none" strokeLinecap="round"/>
+            <path d="M60 314 Q81 300 111 304" stroke="#A05030" strokeWidth="2.4" fill="none" strokeLinecap="round"/>
+          </g>
+
+          {/* === RIGHT WING — animated === */}
+          <g className="kuwi-wing-r">
+            <path d="M212 192 C242 218 256 278 250 330 C234 342 198 338 184 318 C180 278 188 226 212 192Z" fill="#6B3A2A"/>
+            <path d="M238 254 Q218 240 188 244" stroke="#A05030" strokeWidth="2.8" fill="none" strokeLinecap="round"/>
+            <path d="M242 284 Q221 270 190 274" stroke="#A05030" strokeWidth="2.6" fill="none" strokeLinecap="round"/>
+            <path d="M240 314 Q219 300 189 304" stroke="#A05030" strokeWidth="2.4" fill="none" strokeLinecap="round"/>
+          </g>
+
+          {/* === BODY — fat and round === */}
+          <ellipse cx="150" cy="272" rx="84" ry="90" fill="#9B7050"/>
+
+          {/* === BELLY === */}
+          <ellipse cx="150" cy="296" rx="62" ry="62" fill="#EDD8BB"/>
+
+          {/* Breast feather arcs */}
+          <path d="M112 268 Q132 254 150 254 Q168 254 188 268" stroke="#8B6244" strokeWidth="3" fill="none" strokeLinecap="round"/>
+          <path d="M108 292 Q129 278 150 278 Q171 278 192 292" stroke="#8B6244" strokeWidth="2.8" fill="none" strokeLinecap="round"/>
+          <path d="M112 316 Q132 302 150 302 Q168 302 188 316" stroke="#8B6244" strokeWidth="2.6" fill="none" strokeLinecap="round"/>
+
+          {/* === HEAD === */}
+          <circle cx="150" cy="148" r="84" fill="#9B7050"/>
+
+          {/* === EAR TUFTS === */}
+          <path className="kuwi-ear-anim-l" d="M116 80 C110 58 110 40 114 30 C120 34 124 54 122 78Z" fill="#6B3A2A"/>
+          <path className="kuwi-ear-anim-l" d="M128 78 C124 56 125 38 128 28 C134 32 136 52 132 76Z" fill="#6B3A2A" opacity=".78"/>
+          <path className="kuwi-ear-anim-r" d="M184 80 C190 58 190 40 186 30 C180 34 176 54 178 78Z" fill="#6B3A2A"/>
+          <path className="kuwi-ear-anim-r" d="M172 78 C176 56 175 38 172 28 C166 32 164 52 168 76Z" fill="#6B3A2A" opacity=".78"/>
+
+          {/* === FACIAL DISC === */}
+          <ellipse cx="150" cy="156" rx="64" ry="68" fill="#EDD8BB"/>
+
+          {/* Small happy eyebrow marks — short, light, friendly */}
+          <path d="M112 128 C118 122 128 120 136 122" stroke="#7A4E2D" strokeWidth="3" fill="none" strokeLinecap="round"/>
+          <path d="M164 122 C172 120 182 122 188 128" stroke="#7A4E2D" strokeWidth="3" fill="none" strokeLinecap="round"/>
+
+          {/* === LEFT EYE — both wink === */}
+          <g className="kuwi-wink-outlined">
+            <circle cx="126" cy="150" r="25" fill="white"/>
+            <circle cx="126" cy="150" r="18" fill="#1A0800"/>
+            <circle cx="134" cy="142" r="6" fill="white"/>
+          </g>
+
+          {/* === RIGHT EYE — both wink === */}
+          <g className="kuwi-wink-outlined">
+            <circle cx="174" cy="150" r="25" fill="white"/>
+            <circle cx="174" cy="150" r="18" fill="#1A0800"/>
+            <circle cx="182" cy="142" r="6" fill="white"/>
+          </g>
+
+          {/* === BEAK === */}
+          <path d="M143 174 L150 188 L157 174 C154 170 146 170 143 174Z" fill="#E8841A"/>
+
+        </svg>
+
+        <div className="kuwi-outlined-title">Ku<span>wi</span></div>
+        <div className="kuwi-outlined-tagline">Your partner in tracking savings and expenses</div>
+        <div className="kuwi-outlined-loader">
+          <span className="kuwi-outlined-spinner" />
+          {message}
+        </div>
+      </div>
+    </div>
+  );
+}
 export default function App() {
   const auth  = useAuth();
   const toast = useToast();
@@ -45,6 +143,13 @@ export default function App() {
   const sharedHouseStore = useSharedHouse(user?.uid, user?.email);
   const travelStore      = useTravel(user?.uid, user?.email);
   const creditCardStore  = useCreditCards(user?.uid);
+
+  // Keep the splash visible for at least 3 s so the full animation plays
+  const [splashDone, setSplashDone] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSplashDone(true), 3000);
+    return () => clearTimeout(t);
+  }, []);
 
   // Register user lookup so invites-by-email resolve on next login
   useEffect(() => {
@@ -76,11 +181,15 @@ export default function App() {
   });
   const [modalOpen, setModalOpen] = useState(false);
   const [otherOpen, setOtherOpen] = useState(false);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const [confirmMonth, setConfirmMonth] = useState(false);
   const [theme,     setTheme]     = useState(() => localStorage.getItem("theme") || "light");
-  const [accent,    setAccent]    = useState(() => localStorage.getItem("accent") || DEFAULT_ACCENT);
+  const [accent,    setAccent]    = useState(() => {
+    const saved = localStorage.getItem("accent");
+    return saved && ACCENTS[saved] ? saved : DEFAULT_ACCENT;
+  });
   const [mobileNav, setMobileNav] = useState(false);
-  const [personalTab, setPersonalTab] = useState(() => localStorage.getItem("personalTab") || "dashboard");
+  const [personalTab, setPersonalTab] = useState("dashboard"); // kept for Home.jsx onView compat
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -93,9 +202,8 @@ export default function App() {
     applyAccent(accent, theme);
   }, [accent, theme]);
 
-  // Persist current view + personal tab so a refresh keeps the user in place
+  // Persist current view so a refresh keeps the user in place
   useEffect(() => { localStorage.setItem("view", view); }, [view]);
-  useEffect(() => { localStorage.setItem("personalTab", personalTab); }, [personalTab]);
 
   // Global keyboard shortcut: press "n" to add an expense (ignored while typing)
   useEffect(() => {
@@ -149,9 +257,9 @@ export default function App() {
     </div>
   );
 
-  if (authLoading) return <div className="loading">Loading…</div>;
-  if (!user)       return <Login auth={auth} />;
-  if (loading)     return <div className="loading">Loading your data…</div>;
+  if (!splashDone || authLoading) return <KuwiSplash message={authLoading ? "Loading…" : "Starting Kuwi…"} />;
+  if (!user) return <Login auth={auth} />;
+  if (!splashDone || loading) return <KuwiSplash message="Loading your data…" />;
 
   async function handleAddOther(data) {
     await store.addOther({ ...data, month });
@@ -192,9 +300,9 @@ export default function App() {
 
   const SideNav = () => (
     <>
-      <div className="brand">
-        <div className="brand-icon"><IconLeaf size={17} /></div>
-        <div className="brand-name">Expense<span>Flow</span></div>
+      <div className="brand brand--stacked">
+        <div className="brand-icon"><IconKuwi size={58} /></div>
+        <div className="brand-name">Ku<span>wi</span></div>
       </div>
       <div className="nav-section-label">Menu</div>
       <nav className="nav">
@@ -202,7 +310,7 @@ export default function App() {
           <span className="nav-icon"><IconHome /></span><span>Home</span>
         </button>
         <button className={view === "budget" ? "active" : ""} onClick={() => navTo("budget")}>
-          <span className="nav-icon"><IconBudget /></span><span>Budget</span>
+          <span className="nav-icon"><IconBudget /></span><span>Debit / Savings</span>
         </button>
         <button className={view === "creditcards" ? "active" : ""} onClick={() => navTo("creditcards")}>
           <span className="nav-icon"><IconCreditCard /></span><span>Credit Cards</span>
@@ -287,8 +395,8 @@ export default function App() {
           </svg>
         </button>
         <div className="brand" style={{ padding: 0 }}>
-          <div className="brand-icon"><IconLeaf size={15} /></div>
-          <div className="brand-name" style={{ fontSize: 15 }}>Expense<span>Flow</span></div>
+          <div className="brand-icon" style={{ width: 30, height: 30, borderRadius: 9 }}><IconKuwi size={17} /></div>
+          <div className="brand-name" style={{ fontSize: 15 }}>Ku<span>wi</span></div>
         </div>
         <div style={{ width: 36 }} />{/* spacer to keep brand centered */}
       </div>
@@ -325,11 +433,11 @@ export default function App() {
 
         {error && error !== "config" && <div className="banner">Firestore error: {error}</div>}
 
-        {view === "dashboard"    && <Home tx={monthTx} others={monthOthers} house={monthHouse} grocery={monthGrocery} tuition={monthTuition} otherExpense={monthOtherExp} allTx={tx} allOthers={others} allHouse={house} allGrocery={grocery} allTuition={tuition} allOtherExpense={otherExpense} sharedTotal={sharedMonthTotal} sharedPrev={sharedPrevTotal} sharedHouseCount={sharedHouseStore.sharedHouses.length} salaries={store.salaries} month={month} wallets={wallets} onView={(v) => { if (["personal-dashboard","personal-summary","transactions","paste"].includes(v)) { const tabMap = {"personal-dashboard":"dashboard","personal-summary":"summary","transactions":"transactions","paste":"import"}; setPersonalTab(tabMap[v]||"dashboard"); setView("personal"); } else setView(v); }} displayName={displayName} greeting={getGreeting()} today={today} onMonthChange={setMonth} months={months} />}
+        {view === "dashboard"    && <Home tx={monthTx} others={monthOthers} house={monthHouse} grocery={monthGrocery} tuition={monthTuition} otherExpense={monthOtherExp} allTx={tx} allOthers={others} allHouse={house} allGrocery={grocery} allTuition={tuition} allOtherExpense={otherExpense} sharedTotal={sharedMonthTotal} sharedPrev={sharedPrevTotal} sharedHouseCount={sharedHouseStore.sharedHouses.length} salaries={store.salaries} month={month} wallets={wallets} cards={creditCardStore.cards} payments={creditCardStore.payments} onView={(v) => { if (["personal-dashboard","personal-summary","transactions","paste"].includes(v)) { const tabMap = {"personal-dashboard":"dashboard","personal-summary":"summary","transactions":"transactions","paste":"import"}; setPersonalTab(tabMap[v]||"dashboard"); setView("personal"); } else setView(v); }} displayName={displayName} greeting={getGreeting()} today={today} onMonthChange={setMonth} months={months} />}
         {view === "budget"       && <Budget wallets={wallets} onAdd={store.addWallet} onUpdate={store.updateWallet} onDelete={store.delWallet} />}
         {view === "loans"        && <Loans loans={store.loans} onAdd={store.addLoan} onUpdate={store.updateLoan} onDelete={store.delLoan} />}
         {view === "debts"        && <Debts debts={store.debts} onAdd={store.addDebt} onUpdate={store.updateDebt} onDelete={store.delDebt} />}
-        {view === "salary"       && <Salary salaries={store.salaries} onAdd={store.addSalary} onUpdate={store.updateSalary} onDelete={store.delSalary} />}
+        {view === "salary"       && <Salary salaries={store.salaries} onAdd={store.addSalary} onUpdate={store.updateSalary} onDelete={store.delSalary} actualIncome={store.actualIncome} onAddIncome={store.addActualIncome} onUpdateIncome={store.updateActualIncome} onDeleteIncome={store.delActualIncome} onBatchSeedIncome={store.batchAddActualIncome} />}
         {view === "creditcards"  && (
           <CreditCards
             cards={creditCardStore.cards}
@@ -349,41 +457,35 @@ export default function App() {
         {view === "year"         && <YearSummary tx={tx} others={others} />}
         {view === "profile"      && <Profile user={user} theme={theme} onThemeChange={setTheme} accent={accent} onAccentChange={setAccent} />}
 
-        {/* ── Personal (tabbed) ── */}
+        {/* ── Personal ── */}
         {view === "personal" && (
           <div>
             <div className="top" style={{ marginBottom: 0 }}>
               <div className="greeting">
-                <div className="greeting-sub">{today}</div>
                 <h1>Personal</h1>
               </div>
               <div className="top-actions">
                 <MonthPicker value={month} onChange={setMonth} months={months} />
-                {personalTab !== "import" && (
-                  <button className="btn primary" onClick={() => setModalOpen(true)}>
-                    <IconPlus /> Add expense
-                  </button>
-                )}
+                <button className="btn secondary" onClick={() => setBulkImportOpen(true)}>
+                  <IconImport size={14} /> Import
+                </button>
+                <button className="btn primary" onClick={() => setModalOpen(true)}>
+                  <IconPlus /> Add expense
+                </button>
               </div>
             </div>
 
-            <div className="tab-bar">
-              {[
-                { key: "dashboard",    label: "Dashboard",       icon: <IconHome size={14}/> },
-                { key: "summary",      label: "Monthly Summary", icon: <IconYear size={14}/> },
-                { key: "transactions", label: "Transactions",    icon: <IconTransactions size={14}/> },
-                { key: "import",       label: "Bulk Import",     icon: <IconImport size={14}/> },
-              ].map(({ key, label, icon }) => (
-                <button key={key} className={`tab-btn${personalTab === key ? " active" : ""}`} onClick={() => setPersonalTab(key)}>
-                  {icon}<span>{label}</span>
-                </button>
-              ))}
-            </div>
-
-            {personalTab === "dashboard"    && <Dashboard tx={monthTx} others={monthOthers} onView={(v) => { if (v === "transactions") setPersonalTab("transactions"); }} onDelete={store.delTx} />}
-            {personalTab === "summary"      && <YearSummary tx={tx} others={others} />}
-            {personalTab === "transactions" && <Transactions tx={monthTx} onDelete={store.delTx} others={monthOthers} onAddOther={() => setOtherOpen(true)} onDeleteOther={store.delOther} month={month} categories={categoryList} />}
-            {personalTab === "import"       && <BulkImport onImport={handleImport} />}
+            <PersonalPage
+              month={month}
+              monthTx={monthTx}
+              monthOthers={monthOthers}
+              allTx={tx}
+              allOthers={others}
+              onDelete={store.delTx}
+              onDeleteOther={store.delOther}
+              onAddOther={() => setOtherOpen(true)}
+              categories={categoryList}
+            />
           </div>
         )}
 
@@ -406,7 +508,6 @@ export default function App() {
           <div>
             <div className="top" style={{ marginBottom: 0 }}>
               <div className="greeting">
-                <div className="greeting-sub">{today}</div>
                 <h1>Travel</h1>
               </div>
             </div>
@@ -422,6 +523,12 @@ export default function App() {
         onAddCategory={store.addCategory}
         onClose={() => setModalOpen(false)}
         onSave={async (d) => { await store.addTx(d); setMonth(d.date.slice(0, 7)); toast.success("Expense added."); }}
+      />
+
+      <BulkImport
+        open={bulkImportOpen}
+        onImport={handleImport}
+        onClose={() => setBulkImportOpen(false)}
       />
 
       <OtherModal
@@ -444,3 +551,10 @@ export default function App() {
     </div>
   );
 }
+
+
+
+
+
+
+

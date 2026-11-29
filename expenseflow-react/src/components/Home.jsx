@@ -1,226 +1,269 @@
 import { useMemo } from "react";
 import { money, monthLabel, salaryProgression } from "../helpers";
-import { IconChevronRight, IconBudget, IconHouse, IconTransactions, IconTravel, IconLoan, IconDebt, IconSalary } from "./Icons";
-import MonthPicker from "./MonthPicker";
+import {
+  IconChevronRight, IconBudget, IconHouse, IconTransactions,
+  IconTravel, IconLoan, IconDebt, IconSalary, IconCreditCard,
+} from "./Icons";
 
-function trend(current, prev) {
-  if (!prev || prev === 0) return null;
-  const pct = Math.round(((current - prev) / prev) * 100);
-  return { pct, up: pct > 0 };
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+function nextSoaDate(soaDay) {
+  const today = new Date();
+  const d = new Date(today.getFullYear(), today.getMonth(), soaDay);
+  if (d <= today) d.setMonth(d.getMonth() + 1);
+  return d;
 }
-
-function TrendPill({ current, prev }) {
-  const t = trend(current, prev);
-  if (!t) return null;
-  return (
-    <span style={{
-      fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 20,
-      color: t.up ? "var(--danger)" : "var(--good)",
-      background: t.up ? "#fdeaea" : "#e6f7ef",
-    }}>
-      {t.up ? "↑" : "↓"} {Math.abs(t.pct)}% vs last month
-    </span>
-  );
+// The most recent past SOA date — one month before the next one
+function lastSoaDate(soaDay) {
+  const next = nextSoaDate(soaDay);
+  const last = new Date(next);
+  last.setMonth(last.getMonth() - 1);
+  return last;
 }
+function daysUntil(date) { return Math.ceil((date - new Date()) / 86400000); }
+function ordinal(n) {
+  const s = ["th","st","nd","rd"], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+function fmt(n) { return "₱" + Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
-function SpendCard({ label, amount, prev, sub, onClick }) {
+const CC_GRADS = {
+  indigo:  "linear-gradient(135deg,#5a6bf0,#7c8cff)",
+  crimson: "linear-gradient(135deg,#be123c,#f43f5e)",
+  ocean:   "linear-gradient(135deg,#0e7cc4,#38bdf8)",
+  navy:    "linear-gradient(135deg,#1e3a5f,#2563eb)",
+  violet:  "linear-gradient(135deg,#7c3aed,#a78bfa)",
+  emerald: "linear-gradient(135deg,#0f9d6e,#34d399)",
+  amber:   "linear-gradient(135deg,#d97706,#f59e0b)",
+  teal:    "linear-gradient(135deg,#0d9488,#2dd4bf)",
+  rose:    "linear-gradient(135deg,#e11d63,#fb7185)",
+  slate:   "linear-gradient(135deg,#475569,#64748b)",
+};
+
+// ─── Section divider ──────────────────────────────────────────────────────────
+function SectionDivider({ label }) {
   return (
-    <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".05em" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "4px 0 14px" }}>
+      <span style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".08em", whiteSpace: "nowrap" }}>
         {label}
-      </div>
-      <div style={{ fontSize: 30, fontWeight: 800, color: "var(--text)", lineHeight: 1 }}>
-        {money(amount)}
-      </div>
-      <TrendPill current={amount} prev={prev} />
-      {sub && <div style={{ fontSize: 12, color: "var(--muted)" }}>{sub}</div>}
-      <button className="btn secondary" style={{ fontSize: 12, padding: "6px 11px", display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, alignSelf: "flex-start" }}
-        onClick={onClick}>
-        View details <IconChevronRight size={13} />
-      </button>
+      </span>
+      <div style={{ flex: 1, height: 1, background: "var(--accent-soft)" }} />
     </div>
   );
 }
 
-function HighlightRow({ icon, label, name, amount }) {
+// ─── CC reminder row ──────────────────────────────────────────────────────────
+function CcRow({ card, payment, onGo }) {
+  const grad = CC_GRADS[card.color] || CC_GRADS.indigo;
+
+  const fmtD = (iso) => {
+    if (!iso) return "—";
+    const [y, m, d] = iso.split("-");
+    return `${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+m-1]} ${+d}, ${y}`;
+  };
+
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
-      <div style={{
-        width: 36, height: 36, borderRadius: 10, flexShrink: 0,
-        background: "var(--accent-bg)", color: "var(--accent)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-      }}>
+    <div className="dash-tx-row" style={{ cursor: "pointer" }} onClick={onGo}>
+      <div style={{ width: 36, height: 36, borderRadius: 9, background: grad, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="1.5" y="4" width="15" height="10" rx="2"/>
+          <path d="M1.5 7.5h15"/>
+          <rect x="3.5" y="10" width="4" height="1.5" rx=".5" fill="#fff" stroke="none"/>
+        </svg>
+      </div>
+      <div className="dash-tx-body">
+        <div className="dash-tx-desc">{card.name}</div>
+        <div className="dash-tx-meta">
+          <span style={{ fontSize: 11, color: "var(--muted)" }}>Due {fmtD(payment.date)}</span>
+          <span style={{ fontSize: 10, fontWeight: 700, color: "#b45309", background: "#fef3c7", padding: "1px 7px", borderRadius: 10 }}>
+            IN PROGRESS
+          </span>
+        </div>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+        <span style={{ fontWeight: 800, fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{fmt(payment.amount)}</span>
+        <IconChevronRight size={13} />
+      </div>
+    </div>
+  );
+}
+
+// ─── Quick access tile ────────────────────────────────────────────────────────
+function QuickTile({ icon, title, sub, accent = "var(--accent)", onClick }) {
+  return (
+    <button onClick={onClick} className="home-quick-tile">
+      <div className="home-quick-icon" style={{ background: accent + "1a", color: accent }}>
         {icon}
       </div>
-      <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 600 }}>{label}</div>
-        <div style={{ fontWeight: 700, fontSize: 14 }}>{name}</div>
-      </div>
-      <div style={{ fontWeight: 800, color: "var(--accent)", fontSize: 15 }}>{money(amount)}</div>
-    </div>
-  );
-}
-
-function NavTile({ icon, title, sub, onClick }) {
-  return (
-    <button onClick={onClick} style={{
-      display: "flex", alignItems: "center", gap: 12, padding: "12px 14px",
-      background: "var(--card)", border: "1px solid var(--line)", borderRadius: "var(--radius-sm)",
-      cursor: "pointer", textAlign: "left", width: "100%", transition: "all .15s",
-    }}
-      onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--accent)"; e.currentTarget.style.background = "var(--accent-bg)"; }}
-      onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--line)"; e.currentTarget.style.background = "var(--card)"; }}
-    >
-      <span style={{ width: 32, height: 32, borderRadius: 8, background: "var(--accent-bg)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "var(--accent)" }}>{icon}</span>
-      <div style={{ flex: 1 }}>
-        <div style={{ fontWeight: 600, fontSize: 13, color: "var(--text)" }}>{title}</div>
-        <div style={{ fontSize: 11, color: "var(--muted)" }}>{sub}</div>
-      </div>
-      <IconChevronRight size={14} />
+      <div className="home-quick-title">{title}</div>
+      <div className="home-quick-sub">{sub}</div>
     </button>
   );
 }
 
+// ─── Main Home component ──────────────────────────────────────────────────────
 export default function Home({
   tx, others,
   allTx, allOthers,
   sharedTotal = 0, sharedPrev = 0, sharedHouseCount = 0,
   salaries = [],
-  month, wallets, onView, displayName, greeting, today, onMonthChange, months,
+  month, wallets = [], cards = [], payments = [],
+  onView, displayName, greeting, today,
 }) {
-  const salaryInfo = useMemo(() => {
-    const prog = salaryProgression(salaries);
-    if (prog.length === 0) return null;
-    const latest = prog[0];
-    return { latest, monthly: latest.monthlyEquivalent, base: latest.monthlyBase, allowance: latest.monthlyAllowance, net: latest.monthlyNet, hasDeductions: latest.monthlyDeductions > 0, growthPct: latest.growthPct, count: prog.length };
-  }, [salaries]);
+  // Personal total this month
   const personalTotal = useMemo(() =>
     tx.reduce((s, x) => s + x.amount, 0) + others.reduce((s, x) => s + x.amount, 0),
   [tx, others]);
 
+  // Personal total last month (for trend)
   const lastMonth = useMemo(() => {
     const [y, m] = month.split("-").map(Number);
     const d = new Date(y, m - 2, 1);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   }, [month]);
-
   const lastPersonal = useMemo(() => {
-    const l = (allTx || []).filter((x) => x.month === lastMonth);
-    const lo = (allOthers || []).filter((x) => x.month === lastMonth);
-    return l.reduce((s, x) => s + x.amount, 0) + lo.reduce((s, x) => s + x.amount, 0);
+    return (allTx || []).filter((x) => x.month === lastMonth).reduce((s, x) => s + x.amount, 0)
+         + (allOthers || []).filter((x) => x.month === lastMonth).reduce((s, x) => s + x.amount, 0);
   }, [allTx, allOthers, lastMonth]);
 
-  const topPersonalCat = useMemo(() => {
-    const by = {};
-    tx.forEach((x) => { by[x.cat] = (by[x.cat] || 0) + x.amount; });
-    const top = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
-    return top ? { name: top[0], amount: top[1] } : null;
-  }, [tx]);
+  const trendPct = lastPersonal > 0 ? Math.round(((personalTotal - lastPersonal) / lastPersonal) * 100) : null;
+  const trendUp  = trendPct !== null && trendPct > 0;
 
+  // Savings
   const walletTotal = wallets.reduce((s, w) => s + w.balance, 0);
+  const walletLastUpdated = useMemo(() => {
+    const ts = Math.max(...wallets.map((w) => w.updatedAt || 0), 0);
+    if (!ts) return null;
+    return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  }, [wallets]);
+
+  // Credit card reminders — only cards with an "IN PROGRESS" payment entry
+  const ccReminders = useMemo(() => {
+    return cards
+      .map((card) => {
+        const cardPayments = payments
+          .filter((p) => p.cardId === card.id)
+          .sort((a, b) => b.date.localeCompare(a.date));
+
+        const inProgress = cardPayments.filter(
+          (p) => (p.note || "").toLowerCase().includes("in progress")
+        );
+
+        if (inProgress.length === 0) return null;
+
+        const days = daysUntil(nextSoaDate(card.soaDate));
+        return { card, days, payment: inProgress[0] };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.days - b.days);
+  }, [cards, payments]);
+
+  // Salary net take-home
+  const salaryNet = useMemo(() => {
+    const prog = salaryProgression(salaries);
+    if (!prog.length) return null;
+    const l = prog[0];
+    return { net: l.monthlyNet || l.monthlyBase, hasNet: l.monthlyDeductions > 0 };
+  }, [salaries]);
+
+  const monthName = new Date(month + "-01").toLocaleString("en-US", { month: "long", year: "numeric" });
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
 
-      {/* ── Header with greeting + month picker ── */}
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-        <div>
-          <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>{today}</div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>{greeting}, {displayName}!</h1>
+      {/* ── Greeting ── */}
+      <div style={{ marginBottom: 24 }}>
+        <div style={{ fontSize: 12, color: "var(--muted)", letterSpacing: ".04em", marginBottom: 4 }}>{today}</div>
+        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: "-.02em" }}>{greeting}, {displayName}!</h1>
+      </div>
+
+      {/* ── Summary KPI strip ── */}
+      <div className="grid" style={{ marginBottom: 28 }}>
+        {/* Personal */}
+        <div className="card kpi kpi-accent" style={{ cursor: "pointer" }} onClick={() => onView("personal")}>
+          <div className="label">Personal expenses</div>
+          <div className="value">{money(personalTotal)}</div>
+          <small style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span>{monthName}</span>
+            {trendPct !== null && (
+              <span style={{ fontWeight: 700, color: trendUp ? "var(--danger)" : "var(--good)" }}>
+                {trendUp ? "↑" : "↓"} {Math.abs(trendPct)}% vs last mo
+              </span>
+            )}
+          </small>
         </div>
-        <MonthPicker value={month} onChange={onMonthChange} months={months} />
-      </div>
 
-      {/* ── Spending cards ── */}
-      <div className="two">
-        <SpendCard
-          label="Personal expenses"
-          amount={personalTotal}
-          prev={lastPersonal}
-          sub={`${tx.length} transaction${tx.length !== 1 ? "s" : ""} · ${monthLabel(month, { month: "long" })}`}
-          onClick={() => onView("personal")}
-        />
-        <SpendCard
-          label="Shared expenses"
-          amount={sharedTotal}
-          prev={sharedPrev}
-          sub={sharedHouseCount > 0
-            ? `Across ${sharedHouseCount} shared house${sharedHouseCount !== 1 ? "s" : ""} · ${monthLabel(month, { month: "long" })}`
-            : "Bills split across housemates"}
-          onClick={() => onView("shared-house")}
-        />
-      </div>
+        {/* Shared houses */}
+        <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("shared-house")}>
+          <div className="label">Shared expenses</div>
+          <div className="value">{money(sharedTotal)}</div>
+          <small>{sharedHouseCount > 0 ? `${sharedHouseCount} house${sharedHouseCount !== 1 ? "s" : ""} · ${monthName}` : "No shared houses yet"}</small>
+        </div>
 
-      {/* ── Highlights + Wallet row ── */}
-      <div className="two">
+        {/* Savings */}
+        <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("budget")}>
+          <div className="label">Total savings</div>
+          <div className="value">{money(walletTotal)}</div>
+          <small>
+            {wallets.length} account{wallets.length !== 1 ? "s" : ""}
+            {walletLastUpdated && <span style={{ marginLeft: 6 }}>· as of {walletLastUpdated}</span>}
+          </small>
+        </div>
 
-        {/* Top spends */}
-        {(topPersonalCat || salaryInfo) && (
-          <div className="card">
-            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>This month's highlights</div>
-            <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 12 }}>{monthLabel(month, { month: "long", year: "numeric" })}</div>
-            {topPersonalCat && (
-              <HighlightRow
-                icon={<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="6" r="3"/><path d="M3 16c0-3 2.7-5 6-5s6 2 6 5"/></svg>}
-                label="Top personal category"
-                name={topPersonalCat.name}
-                amount={topPersonalCat.amount}
-              />
-            )}
-            {salaryInfo && (
-              <HighlightRow
-                icon={<IconSalary size={16} />}
-                label={salaryInfo.hasDeductions ? "Net take-home (monthly)" : "Current basic salary (monthly)"}
-                name={salaryInfo.latest.allowance > 0
-                  ? `Basic ${money(salaryInfo.base)} + allowance ${money(salaryInfo.allowance)}`
-                  : (salaryInfo.latest.changeType || salaryInfo.latest.title || "Latest")}
-                amount={salaryInfo.hasDeductions ? salaryInfo.net : salaryInfo.base}
-              />
-            )}
+        {/* Net take-home / placeholder */}
+        {salaryNet ? (
+          <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("salary")}>
+            <div className="label">{salaryNet.hasNet ? "Net take-home" : "Current salary"}</div>
+            <div className="value">{money(salaryNet.net)}</div>
+            <small>monthly</small>
+          </div>
+        ) : (
+          <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("personal")}>
+            <div className="label">Combined expenses</div>
+            <div className="value">{money(personalTotal + sharedTotal)}</div>
+            <small>personal + shared</small>
           </div>
         )}
+      </div>
 
-        {/* Wallet balance */}
-        {wallets.length > 0 && (
-          <div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".05em", marginBottom: 8 }}>
-                Total balance
-              </div>
-              <div style={{ fontSize: 30, fontWeight: 800, color: "var(--accent)" }}>{money(walletTotal)}</div>
-              <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }}>
-                {wallets.slice(0, 3).map((w) => (
-                  <div key={w.id} style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-                    <span style={{ color: "var(--muted)" }}>{w.name}</span>
-                    <span style={{ fontWeight: 600 }}>{money(w.balance)}</span>
-                  </div>
-                ))}
-                {wallets.length > 3 && (
-                  <div style={{ fontSize: 12, color: "var(--muted)" }}>+{wallets.length - 3} more</div>
-                )}
+      {/* ── Credit card reminders — only unpaid cards ── */}
+      {cards.length > 0 && (
+        <div style={{ marginBottom: 28 }}>
+          <SectionDivider label="Pending Credit Card Payments" />
+          {ccReminders.length === 0 ? (
+            <div className="card">
+              <div className="empty" style={{ padding: "20px 16px" }}>
+                <div style={{ fontWeight: 600, marginBottom: 4, color: "var(--good)" }}>✓ All cards paid</div>
+                <div style={{ fontSize: 12, color: "var(--muted)" }}>No outstanding credit card payments this cycle.</div>
               </div>
             </div>
-            <button className="btn secondary" style={{ fontSize: 12, padding: "6px 11px", display: "inline-flex", alignItems: "center", gap: 4, marginTop: 14, alignSelf: "flex-start" }}
-              onClick={() => onView("budget")}>
-              Manage accounts <IconChevronRight size={13} />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* ── Quick nav ── */}
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".05em", marginBottom: 10 }}>
-          Quick access
+          ) : (
+            <div className="card dash-section-card">
+              <div className="section-header dash-section-head" style={{ cursor: "pointer" }} onClick={() => onView("creditcards")}>
+                <h2>{ccReminders.length} card{ccReminders.length !== 1 ? "s" : ""} pending payment</h2>
+                <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "var(--accent)", fontWeight: 600 }}>
+                  Manage <IconChevronRight size={13} />
+                </div>
+              </div>
+              {ccReminders.map(({ card, payment }) => (
+                <CcRow key={card.id} card={card} payment={payment} onGo={() => onView("creditcards")} />
+              ))}
+            </div>
+          )}
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
-          <NavTile icon={<IconBudget size={16}/>}      title="Budget"       sub="Accounts & balances"       onClick={() => onView("budget")} />
-          <NavTile icon={<IconDebt size={16}/>}        title="Owed to Me"   sub="Track debts & repayments"  onClick={() => onView("debts")} />
-          <NavTile icon={<IconSalary size={16}/>}      title="Salary"       sub="Income progression"        onClick={() => onView("salary")} />
-          <NavTile icon={<IconLoan size={16}/>}        title="Loans"        sub="Installments & payoff"     onClick={() => onView("loans")} />
-          <NavTile icon={<IconTransactions size={16}/>} title="Personal"    sub="Dashboard & transactions"  onClick={() => onView("personal")} />
-          <NavTile icon={<IconHouse size={16}/>}       title="Shared House" sub="Split bills & expenses"    onClick={() => onView("shared-house")} />
-          <NavTile icon={<IconTravel size={16}/>}      title="Travel"       sub="Trips & group costs"       onClick={() => onView("travel")} />
+      )}
+
+      {/* ── Quick access ── */}
+      <div>
+        <SectionDivider label="Quick Access" />
+        <div className="home-quick-grid">
+          <QuickTile icon={<IconTransactions size={18}/>} title="Personal"        sub="Expenses & transactions"   accent="#4a5adf"  onClick={() => onView("personal")}      />
+          <QuickTile icon={<IconHouse size={18}/>}        title="Shared House"    sub="Bills & shared costs"       accent="#0e7cc4"  onClick={() => onView("shared-house")} />
+          <QuickTile icon={<IconSalary size={18}/>}       title="Salary"          sub="Income & progression"       accent="#0f9d6e"  onClick={() => onView("salary")}       />
+          <QuickTile icon={<IconCreditCard size={18}/>}   title="Credit Cards"    sub="SOA payments & rewards"     accent="#be123c"  onClick={() => onView("creditcards")}  />
+          <QuickTile icon={<IconBudget size={18}/>}       title="Debit / Savings" sub="Account balances"           accent="#0d9488"  onClick={() => onView("budget")}       />
+          <QuickTile icon={<IconLoan size={18}/>}         title="Loans"           sub="Installments & payoff"      accent="#d97706"  onClick={() => onView("loans")}        />
+          <QuickTile icon={<IconDebt size={18}/>}         title="Owed to Me"      sub="Track debts & repayments"   accent="#7c3aed"  onClick={() => onView("debts")}        />
+          <QuickTile icon={<IconTravel size={18}/>}       title="Travel"          sub="Trips & group expenses"     accent="#e11d63"  onClick={() => onView("travel")}       />
         </div>
       </div>
 

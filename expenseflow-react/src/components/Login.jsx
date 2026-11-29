@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { IconLeaf } from "./Icons";
+import { IconKuwi } from "./Icons";
 
 function friendlyError(code) {
   const map = {
@@ -54,10 +54,12 @@ export default function Login({ auth }) {
       {/* ── Left brand panel (desktop) ── */}
       <div className="login-brand-panel">
         <div className="login-brand-inner">
-          <div className="login-brand-logo">
-            <IconLeaf size={30} />
+          <div className="login-brand-lockup">
+            <div className="login-brand-logo">
+              <IconKuwi size={52} />
+            </div>
+            <div className="login-brand-title">Ku<span>wi</span></div>
           </div>
-          <div className="login-brand-title">Expense<span>Flow</span></div>
           <p className="login-brand-tag">
             Track spending, split house bills, and plan trips — all in one calm, focused place.
           </p>
@@ -76,8 +78,8 @@ export default function Login({ auth }) {
         <div className="login-card-wrap">
           {/* Compact logo (mobile) */}
           <div className="login-logo-mobile">
-            <div className="login-logo-badge"><IconLeaf size={22} /></div>
-            <div className="login-logo-text">Expense<span>Flow</span></div>
+            <div className="login-logo-badge"><IconKuwi size={56} /></div>
+            <div className="login-logo-text">Ku<span>wi</span></div>
           </div>
 
           <div className="login-heading">

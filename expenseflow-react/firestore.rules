@@ -130,6 +130,13 @@ service cloud.firestore {
       allow update: if ownsExisting('uid') && ownerUnchanged('uid') && validAmount();
     }
 
+    // Actual monthly income records (scoped by `uid`).
+    match /actualIncome/{id} {
+      allow read, delete: if ownsExisting('uid');
+      allow create: if isOwnerField('uid') && validAmount();
+      allow update: if ownsExisting('uid') && ownerUnchanged('uid') && validAmount();
+    }
+
     // ── Credit cards (scoped by `uid`) ───────────────────────────────────
     // creditCards holds card metadata (name, limit, expiry, soaDate, etc.).
     // creditCardPayments holds SOA payment history linked by cardId.

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { IconPlus, IconEdit, IconTrash } from "./Icons";
 import ConfirmDialog from "./ConfirmDialog";
@@ -119,7 +119,8 @@ function parsePastedRewards(text) {
 function VisualCard({ card, selected, onClick }) {
   const cp = CARD_COLORS[card.color] || CARD_COLORS.indigo;
   const soaNext = nextSoaDate(card.soaDate);
-  const days = daysUntil(soaNext);
+  const days    = daysUntil(soaNext);
+  const urgent  = days >= 0 && days <= 7;
 
   return (
     <button
@@ -130,31 +131,43 @@ function VisualCard({ card, selected, onClick }) {
       <div className="cc-orb-1" />
       <div className="cc-orb-2" />
 
-      {/* Row 1: chip + network label */}
+      {/* Row 1: chip + network + contactless */}
       <div className="cc-row-top">
         <div className="cc-chip">
           <div className="cc-chip-h" /><div className="cc-chip-v" />
         </div>
-        <span className="cc-network">{(card.network || "VISA").toUpperCase()}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <span className="cc-network">{(card.network || "VISA").toUpperCase()}</span>
+          <svg className="cc-contactless-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M6 11.5a7.5 7.5 0 0 1 12 0" opacity=".45"/>
+            <path d="M8.5 13.8a4 4 0 0 1 7 0" opacity=".7"/>
+            <circle cx="12" cy="16.2" r="1.4" fill="currentColor" stroke="none"/>
+          </svg>
+        </div>
       </div>
 
-      {/* Bank name */}
+      {/* Masked card number */}
+      <div className="cc-number">•••• &nbsp;•••• &nbsp;•••• &nbsp;••••</div>
+
+      {/* Bank name + note */}
       <div className="cc-bank">{card.name}</div>
       {card.note && <div className="cc-card-note">{card.note}</div>}
 
-      {/* Footer row */}
+      {/* Footer */}
       <div className="cc-row-footer">
+        <div className="cc-info-block">
+          <div className="cc-info-lbl">EXPIRES</div>
+          <div className="cc-info-val">{card.expiry || "——/——"}</div>
+        </div>
         <div className="cc-info-block">
           <div className="cc-info-lbl">LIMIT</div>
           <div className="cc-info-val">₱{(card.limit / 1000).toFixed(0)}K</div>
         </div>
-        <div className="cc-info-block">
-          <div className="cc-info-lbl">EXPIRES</div>
-          <div className="cc-info-val">{card.expiry || "—"}</div>
-        </div>
         <div className="cc-info-block" style={{ textAlign: "right" }}>
           <div className="cc-info-lbl">SOA IN</div>
-          <div className="cc-info-val">{days <= 0 ? "Today" : `${days}d`}</div>
+          <div className="cc-info-val" style={{ color: urgent ? "#fcd34d" : "inherit" }}>
+            {days <= 0 ? "Today!" : `${days}d`}
+          </div>
         </div>
       </div>
     </button>
@@ -470,9 +483,42 @@ export default function CreditCards({
     [...cards].sort((a, b) => a.name.localeCompare(b.name)),
     [cards]);
 
+  // Horizontal card scroll
+  const gridRef  = useRef(null);
+  const [canScrollLeft,  setCanScrollLeft]  = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollBtns = useCallback(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    updateScrollBtns();
+    el.addEventListener("scroll", updateScrollBtns, { passive: true });
+    // Convert vertical wheel → horizontal scroll on desktop
+    const onWheel = (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        el.scrollBy({ left: e.deltaY * 1.5, behavior: "auto" });
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => { el.removeEventListener("scroll", updateScrollBtns); el.removeEventListener("wheel", onWheel); };
+  }, [updateScrollBtns, sortedCards]);
+
+  function scrollCards(dir) {
+    gridRef.current?.scrollBy({ left: dir * 316, behavior: "smooth" });
+  }
+
   const [selId,       setSelId]       = useState(null);
   const [tab,         setTab]         = useState("payments");
   const [pmtYear,     setPmtYear]     = useState("All");
+  const [pmtLimit,    setPmtLimit]    = useState(PREVIEW_COUNT);
 
   // Card modals
   const [cardModal,   setCardModal]   = useState(false);
@@ -556,6 +602,7 @@ export default function CreditCards({
     setSelId(id);
     setTab("payments");
     setPmtYear("All");
+    setPmtLimit(PREVIEW_COUNT);
   }
 
   async function handleDeleteCard() {
@@ -584,7 +631,6 @@ export default function CreditCards({
       {/* ── Page header ─────────────────────────────────────────────────────── */}
       <div className="top" style={{ marginBottom: 20 }}>
         <div className="greeting">
-          <div className="greeting-sub">Finance</div>
           <h1>Credit Cards</h1>
         </div>
         <div className="top-actions">
@@ -605,10 +651,26 @@ export default function CreditCards({
           </div>
         </div>
       ) : (
-        <div className="cc-grid">
-          {sortedCards.map(c => (
-            <VisualCard key={c.id} card={c} selected={selId === c.id} onClick={() => selectCard(c.id)} />
-          ))}
+        <div className="cc-grid-wrap">
+          {canScrollLeft && (
+            <button className="cc-scroll-btn cc-scroll-btn--prev" onClick={() => scrollCards(-1)} aria-label="Scroll left">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M10 3L5 8l5 5"/>
+              </svg>
+            </button>
+          )}
+          <div className="cc-grid" ref={gridRef}>
+            {sortedCards.map(c => (
+              <VisualCard key={c.id} card={c} selected={selId === c.id} onClick={() => selectCard(c.id)} />
+            ))}
+          </div>
+          {canScrollRight && (
+            <button className="cc-scroll-btn cc-scroll-btn--next" onClick={() => scrollCards(1)} aria-label="Scroll right">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 3l5 5-5 5"/>
+              </svg>
+            </button>
+          )}
         </div>
       )}
 
@@ -638,7 +700,7 @@ export default function CreditCards({
 
           {/* KPI row */}
           <div className="grid" style={{ marginBottom: 16 }}>
-            <div className="card kpi kpi-accent">
+            <div className="card kpi">
               <div className="label">Last SOA</div>
               <div className="value">{lastPayment ? fmt(lastPayment.amount) : "—"}</div>
               <small>{lastPayment ? lastPayment.date : "No payments yet"}</small>
@@ -648,14 +710,14 @@ export default function CreditCards({
               <div className="value">{soaDays <= 0 ? "Today" : `${soaDays}d`}</div>
               <small>{soaNext?.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" })}</small>
             </div>
-            <div className="card kpi kpi-accent">
+            <div className="card kpi">
               <div className="label">This Year ({thisYear})</div>
               <div className="value">{fmt(thisYearTotal)}</div>
               <small>{cardPayments.filter(p => p.date.startsWith(thisYear)).length} payments</small>
             </div>
-            <div className="card kpi kpi-accent">
+            <div className="card kpi">
               <div className="label">Total Rewards</div>
-              <div className="value">{fmt(totalRewardsVal)}</div>
+              <div className="value" style={{ color: "var(--good)" }}>{fmt(totalRewardsVal)}</div>
               <small>{cardRewards.length} reward{cardRewards.length !== 1 ? "s" : ""} earned</small>
             </div>
           </div>
@@ -684,116 +746,177 @@ export default function CreditCards({
             </div>
           )}
 
-          {/* Tab bar */}
-          <div className="tab-bar" style={{ marginTop: 0 }}>
-            <button className={`tab-btn${tab === "payments" ? " active" : ""}`} onClick={() => setTab("payments")}>
-              Payments ({cardPayments.length})
-            </button>
-            <button className={`tab-btn${tab === "rewards" ? " active" : ""}`} onClick={() => setTab("rewards")}>
-              Rewards ({cardRewards.length})
-            </button>
+          {/* Tab bar + action buttons */}
+          <div className="tab-actions-row">
+            <div className="tab-bar">
+              <button className={`tab-btn${tab === "payments" ? " active" : ""}`} onClick={() => setTab("payments")}>
+                Payments ({cardPayments.length})
+              </button>
+              <button className={`tab-btn${tab === "rewards" ? " active" : ""}`} onClick={() => setTab("rewards")}>
+                Rewards ({cardRewards.length})
+              </button>
+            </div>
+            <div className="tab-bar-btns">
+              {tab === "payments" && (
+                <>
+                  <select value={pmtYear} onChange={e => { setPmtYear(e.target.value); setPmtLimit(PREVIEW_COUNT); }}
+                    style={{ fontSize: 12, padding: "7px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--line)", background: "var(--card)", color: "var(--text)", cursor: "pointer" }}>
+                    <option value="All">All years</option>
+                    {years.map(y => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                  <button className="btn secondary" onClick={() => setPasteOpen(true)}>Import</button>
+                  <button className="btn primary" onClick={() => { setEditPmt(null); setPmtModal(true); }}>
+                    <IconPlus /> Add
+                  </button>
+                </>
+              )}
+              {tab === "rewards" && (
+                <>
+                  <button className="btn secondary" onClick={() => setRewardPaste(true)}>Import</button>
+                  <button className="btn primary" onClick={() => { setEditRwd(null); setRwdModal(true); }}>
+                    <IconPlus /> Add
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
-          {/* ── Payments tab ─────────────────────────────────────────────── */}
+          {/* ── Payments tab ── */}
           {tab === "payments" && (
             <div>
-              {/* Toolbar with year filter */}
-              <div className="cc-toolbar">
-                <select value={pmtYear} onChange={e => setPmtYear(e.target.value)} className="cc-year-select">
-                  <option value="All">All years</option>
-                  {years.map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-                <div className="cc-toolbar-actions">
-                  <button className="btn secondary" onClick={() => setPasteOpen(true)}>Paste Import</button>
-                  <button className="btn primary" onClick={() => { setEditPmt(null); setPmtModal(true); }}>
-                    <IconPlus /> Add Payment
-                  </button>
-                </div>
-              </div>
-
               {cardPayments.length === 0 ? (
-                <div className="empty">No payments recorded yet.</div>
+                <div className="empty" style={{ padding: "24px 0" }}>No payments recorded yet.</div>
               ) : (
                 <>
-                  {/* Year breakdown summary (shown when All years selected) */}
+                  {/* Year breakdown (All years) */}
                   {pmtYear === "All" && yearBreakdown.length > 0 && (
-                    <div className="card" style={{ marginBottom: 14, padding: "14px 16px" }}>
-                      <div className="month-breakdown-list">
-                        {/* Header */}
-                        <div style={{
-                          display: "grid", gridTemplateColumns: "60px 1fr auto 150px",
-                          gap: 8, padding: "4px 4px 10px", borderBottom: "1.5px solid var(--accent-soft)",
-                          fontSize: 11, color: "var(--muted)", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".07em",
-                        }}>
-                          <span>Year</span><span /><span style={{ textAlign: "right" }}>Payments</span>
+                    <div className="card income-yr-card" style={{ marginBottom: 16 }}>
+                      <div className="income-yr-head">
+                        <div className="income-yr-left">
+                          <span className="income-yr-dot" />
+                          <div>
+                            <div className="income-yr-num">All Payments</div>
+                            <div className="income-yr-sub">{cardPayments.length} payments recorded</div>
+                          </div>
+                        </div>
+                        <div className="income-yr-right">
+                          <div className="income-yr-sum-label">All-time</div>
+                          <div className="income-yr-sum-val">{fmt(cardPayments.reduce((s, p) => s + p.amount, 0))}</div>
+                        </div>
+                      </div>
+                      <div className="ys-col-head" style={{ gridTemplateColumns: "1fr 70px 150px" }}>
+                        <span>Year</span>
+                        <span className="ys-col-count">Count</span>
+                        <span style={{ textAlign: "right" }}>Total</span>
+                      </div>
+                      {yearBreakdown.map(y => (
+                        <div key={y.year} className="ys-month-row"
+                          style={{ gridTemplateColumns: "1fr 70px 150px", cursor: "pointer" }}
+                          onClick={() => { setPmtYear(y.year); setPmtLimit(PREVIEW_COUNT); }}>
+                          <div className="ys-month-left">
+                            <span className="ys-month-name" style={{ color: "var(--accent)", fontWeight: 700 }}>{y.year} →</span>
+                          </div>
+                          <span className="ys-col-count ys-count-cell">{y.count}</span>
+                          <span className="ys-month-amt">{fmt(y.total)}</span>
+                        </div>
+                      ))}
+                      <div className="ys-total-row">
+                        <span>Total · {cardPayments.length} payments</span>
+                        <span className="ys-total-amt">{fmt(cardPayments.reduce((s, p) => s + p.amount, 0))}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Monthly table (specific year selected) */}
+                  {pmtYear !== "All" && (() => {
+                    const monthRows = Array.from({ length: 12 }, (_, i) => {
+                      const key   = `${pmtYear}-${String(i + 1).padStart(2, "0")}`;
+                      const mPmts = cardPayments.filter(p => p.date.startsWith(key));
+                      return { key, label: MONTHS_SHORT[i], total: mPmts.reduce((s, p) => s + p.amount, 0), count: mPmts.length };
+                    }).reverse();
+                    const maxMo   = Math.max(...monthRows.map(r => r.total), 1);
+                    const yrTotal = filteredPayments.reduce((s, p) => s + p.amount, 0);
+                    return (
+                      <div className="card income-yr-card" style={{ marginBottom: 16 }}>
+                        <div className="income-yr-head">
+                          <div className="income-yr-left">
+                            <span className="income-yr-dot" />
+                            <div>
+                              <div className="income-yr-num">{pmtYear}</div>
+                              <div className="income-yr-sub">{filteredPayments.length} payments</div>
+                            </div>
+                          </div>
+                          <div className="income-yr-right">
+                            <div className="income-yr-sum-label">Year Total</div>
+                            <div className="income-yr-sum-val">{fmt(yrTotal)}</div>
+                          </div>
+                        </div>
+                        <div className="ys-col-head">
+                          <span>Month</span>
+                          <span className="ys-col-count">Pmts</span>
+                          <span className="ys-col-bar" />
                           <span style={{ textAlign: "right" }}>Total</span>
                         </div>
-                        {yearBreakdown.map(y => (
-                          <div key={y.year} className="cc-yr-row"
-                            onClick={() => setPmtYear(y.year)}>
-                            <span className="mbl-month" style={{ fontWeight: 600 }}>{y.year}</span>
-                            <span />
-                            <span className="mbl-count">{y.count}</span>
-                            <span className="mbl-total">{fmt(y.total)}</span>
+                        {monthRows.map(row => (
+                          <div key={row.key} className={`ys-month-row${row.total === 0 ? " ys-month-empty" : ""}`}>
+                            <div className="ys-month-left">
+                              <span className="ys-month-name">{row.label}</span>
+                              {row.count > 0 && <span className="ys-month-count">{row.count} pmt{row.count !== 1 ? "s" : ""}</span>}
+                            </div>
+                            <span className="ys-col-count ys-count-cell">{row.count > 0 ? row.count : "—"}</span>
+                            <div className="ys-col-bar ys-bar-track">
+                              {row.total > 0 && <div className="ys-bar-fill" style={{ width: `${(row.total / maxMo) * 100}%` }} />}
+                            </div>
+                            <span className="ys-month-amt">{row.total ? fmt(row.total) : "—"}</span>
                           </div>
                         ))}
-                        <div className="cc-yr-row total-row">
-                          <span className="mbl-month">Total</span>
-                          <span />
-                          <span className="mbl-count">{cardPayments.length}</span>
-                          <span className="mbl-total" style={{ color: "var(--text)" }}>
-                            {fmt(cardPayments.reduce((s, p) => s + p.amount, 0))}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Monthly bar chart (shown when a specific year is selected) */}
-                  {monthlyChart && (
-                    <div className="card" style={{ marginBottom: 14 }}>
-                      <div className="section-header">
-                        <h2>{pmtYear} Monthly SOA</h2>
-                        <span className="badge">{fmt(filteredPayments.reduce((s, p) => s + p.amount, 0))}</span>
-                      </div>
-                      <div className="bars">
-                        {monthlyChart.map(m => (
-                          <div key={m.label} className="barwrap">
-                            <div className="barvalue">{m.total > 0 ? `₱${(m.total / 1000).toFixed(0)}K` : ""}</div>
-                            <div className="bar" style={{ height: `${(m.total / maxBar) * 100}%` }} />
-                            <div className="barlabel">{m.label}</div>
+                        {yrTotal > 0 && (
+                          <div className="ys-total-row">
+                            <span>Total · {filteredPayments.length} payments</span>
+                            <span className="ys-total-amt">{fmt(yrTotal)}</span>
                           </div>
-                        ))}
+                        )}
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
-                  {/* Full entry list — all filtered payments, page scrolls */}
+                  {/* Payment entry list */}
                   {filteredPayments.length === 0 ? (
-                    <div className="empty">No payments for {pmtYear}.</div>
+                    <div className="empty" style={{ padding: "16px 0" }}>No payments for {pmtYear}.</div>
                   ) : (
-                    <div className="card cc-entries-wrap">
-                      <div className="cc-entry-head">
-                        <span>Date</span><span>Amount</span><span>Note</span>
-                        <span className="cc-entry-spacer" /><span />
+                    <div className="card dash-section-card">
+                      <div className="section-header dash-section-head">
+                        <h2>{pmtYear === "All" ? "All Payments" : `${pmtYear} Payments`}</h2>
+                        <span className="badge">{filteredPayments.length}</span>
                       </div>
-                      {filteredPayments.map(p => (
-                        <div key={p.id} className="cc-entry-row">
-                          <div className="cc-entry-date">{fmtDate(p.date)}</div>
-                          <div className="cc-entry-amt">{fmt(p.amount)}</div>
-                          <div className="cc-entry-note">{p.note || "—"}</div>
-                          <div className="cc-entry-spacer" />
-                          <div className="cc-entry-acts">
-                            <button className="tx-delete-btn" title="Edit"
-                              onClick={() => { setEditPmt(p); setPmtModal(true); }}>
-                              <IconEdit size={14} />
-                            </button>
-                            <button className="tx-delete-btn" title="Delete" onClick={() => setDelPmt(p)}>
-                              <IconTrash size={14} />
-                            </button>
+                      {filteredPayments.slice(0, pmtLimit).map(p => (
+                        <div key={p.id} className="dash-tx-row">
+                          <div className="dash-tx-icon" style={{ background: "var(--accent-bg)", color: "var(--accent)" }}>
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M3 1h10v14l-2-1.5-2 1.5-2-1.5L5 15 3 15V1z"/>
+                              <path d="M6 6h4M6 9h3"/>
+                            </svg>
+                          </div>
+                          <div className="dash-tx-body">
+                            <div className="dash-tx-desc">{fmtDate(p.date)}</div>
+                            {p.note && <div className="dash-tx-meta"><span style={{ fontSize: 11, color: "var(--muted)" }}>{p.note}</span></div>}
+                          </div>
+                          <div className="dash-tx-right">
+                            <span className="dash-tx-amt">{fmt(p.amount)}</span>
+                            <button className="tx-delete-btn" title="Edit" onClick={() => { setEditPmt(p); setPmtModal(true); }}><IconEdit size={13}/></button>
+                            <button className="tx-delete-btn" title="Delete" onClick={() => setDelPmt(p)}><IconTrash size={13}/></button>
                           </div>
                         </div>
                       ))}
+                      {filteredPayments.length > PREVIEW_COUNT && (
+                        <button className="cc-see-more" onClick={() => setPmtLimit(v => v >= filteredPayments.length ? PREVIEW_COUNT : filteredPayments.length)}>
+                          {pmtLimit >= filteredPayments.length ? "View less" : `View ${filteredPayments.length - pmtLimit} more`}
+                        </button>
+                      )}
+                      <div className="ys-total-row">
+                        <span>Total · {filteredPayments.length} payment{filteredPayments.length !== 1 ? "s" : ""}</span>
+                        <span className="ys-total-amt">{fmt(filteredPayments.reduce((s, p) => s + p.amount, 0))}</span>
+                      </div>
                     </div>
                   )}
                 </>
@@ -801,41 +924,37 @@ export default function CreditCards({
             </div>
           )}
 
-          {/* ── Rewards tab ───────────────────────────────────────────────── */}
+          {/* ── Rewards tab ── */}
           {tab === "rewards" && (
             <div>
-              <div className="cc-toolbar cc-toolbar--end">
-                <div className="cc-toolbar-actions">
-                  <button className="btn secondary" onClick={() => setRewardPaste(true)}>Paste Import</button>
-                  <button className="btn primary" onClick={() => { setEditRwd(null); setRwdModal(true); }}>
-                    <IconPlus /> Add Reward
-                  </button>
-                </div>
-              </div>
-
               {cardRewards.length === 0 ? (
-                <div className="empty">No rewards recorded yet.</div>
+                <div className="empty" style={{ padding: "24px 0" }}>No rewards recorded yet.</div>
               ) : (
-                <div className="card cc-entries-wrap">
-                  <div className="cc-entry-head cc-entry-head--rwd">
-                    <span>Description</span><span>Value</span><span>Date</span><span />
+                <div className="card dash-section-card">
+                  <div className="section-header dash-section-head">
+                    <h2>Rewards</h2>
+                    <span style={{ fontWeight: 800, fontSize: 14, color: "var(--good)" }}>{fmt(totalRewardsVal)}</span>
                   </div>
                   {cardRewards.map(r => (
-                    <div key={r.id} className="cc-entry-row cc-entry-row--rwd">
-                      <div className="cc-entry-desc">{r.desc}</div>
-                      <div className="cc-entry-amt" style={{ color: "var(--good)" }}>{fmt(r.value)}</div>
-                      <div className="cc-entry-note">{fmtDate(r.date)}</div>
-                      <div className="cc-entry-acts">
-                        <button className="tx-delete-btn" title="Edit"
-                          onClick={() => { setEditRwd(r); setRwdModal(true); }}>
-                          <IconEdit size={14} />
-                        </button>
-                        <button className="tx-delete-btn" title="Delete" onClick={() => setDelRwd(r)}>
-                          <IconTrash size={14} />
-                        </button>
+                    <div key={r.id} className="dash-tx-row">
+                      <div className="dash-tx-icon" style={{ background: "#e6f7ef", color: "var(--good)", fontWeight: 800, fontSize: 16 }}>
+                        ★
+                      </div>
+                      <div className="dash-tx-body">
+                        <div className="dash-tx-desc">{r.desc}</div>
+                        <div className="dash-tx-meta"><span style={{ fontSize: 11, color: "var(--muted)" }}>{fmtDate(r.date)}</span></div>
+                      </div>
+                      <div className="dash-tx-right">
+                        <span className="dash-tx-amt" style={{ color: "var(--good)" }}>{fmt(r.value)}</span>
+                        <button className="tx-delete-btn" title="Edit" onClick={() => { setEditRwd(r); setRwdModal(true); }}><IconEdit size={13}/></button>
+                        <button className="tx-delete-btn" title="Delete" onClick={() => setDelRwd(r)}><IconTrash size={13}/></button>
                       </div>
                     </div>
                   ))}
+                  <div className="ys-total-row">
+                    <span>Total · {cardRewards.length} reward{cardRewards.length !== 1 ? "s" : ""}</span>
+                    <span className="ys-total-amt" style={{ color: "var(--good)" }}>{fmt(totalRewardsVal)}</span>
+                  </div>
                 </div>
               )}
             </div>

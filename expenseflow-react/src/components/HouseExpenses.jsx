@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { money, monthLabel } from "../helpers";
-import { IconTrash, IconEdit, IconPlus } from "./Icons";
+import { IconTrash, IconEdit, IconPlus, IconClose, IconImport } from "./Icons";
+import { useToast } from "./Toast";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 export const HOUSE_CATEGORIES = [
@@ -234,12 +235,13 @@ function BillsImportPanel({ onImport, onClose }) {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [year, setYear] = useState(new Date().getFullYear());
+  const toast = useToast();
   function handlePreview() { setPreview(parseHouseBulk(text, year)); }
   async function handleImport() {
     if (!preview?.rows?.length) return;
     setBusy(true);
-    try { await onImport(preview.rows); alert(`Imported ${preview.rows.length} entries.`); setText(""); setPreview(null); onClose(); }
-    catch (e) { alert("Import failed: " + e.message); }
+    try { await onImport(preview.rows); toast.success(`Imported ${preview.rows.length} entries.`); setText(""); setPreview(null); onClose(); }
+    catch (e) { toast.error("Import failed: " + e.message); }
     finally { setBusy(false); }
   }
   return (
@@ -303,12 +305,13 @@ function GroceryImportPanel({ onImport, onClose }) {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [year, setYear] = useState(new Date().getFullYear());
+  const toast = useToast();
   function handlePreview() { setPreview(parseGroceryBulk(text, year)); }
   async function handleImport() {
     if (!preview?.rows?.length) return;
     setBusy(true);
-    try { await onImport(preview.rows); alert(`Imported ${preview.rows.length} grocery items.`); setText(""); setPreview(null); onClose(); }
-    catch (e) { alert("Import failed: " + e.message); }
+    try { await onImport(preview.rows); toast.success(`Imported ${preview.rows.length} grocery items.`); setText(""); setPreview(null); onClose(); }
+    catch (e) { toast.error("Import failed: " + e.message); }
     finally { setBusy(false); }
   }
   return (
@@ -360,7 +363,7 @@ function GroceryImportPanel({ onImport, onClose }) {
 }
 
 // ── Combined Bulk Import Panel (exported for standalone page) ─────────────────
-export function HouseBulkImport({ onImport, onImportGrocery }) {
+export function HouseBulkImport({ onImport, onImportGrocery, onClose = () => {} }) {
   const [importTab, setImportTab] = useState("bills");
   return (
     <div style={{ display:"flex", flexDirection:"column", gap:14, marginTop:12 }}>
@@ -375,9 +378,39 @@ export function HouseBulkImport({ onImport, onImportGrocery }) {
         </button>
       </div>
       {importTab === "bills"
-        ? <BillsImportPanel onImport={onImport} onClose={() => {}} />
-        : <GroceryImportPanel onImport={onImportGrocery} onClose={() => {}} />
+        ? <BillsImportPanel onImport={onImport} onClose={onClose} />
+        : <GroceryImportPanel onImport={onImportGrocery} onClose={onClose} />
       }
+    </div>
+  );
+}
+
+// ── Bulk Import Modal (wraps HouseBulkImport in a proper overlay) ─────────────
+export function HouseBulkImportModal({ open, onImport, onImportGrocery, onClose }) {
+  if (!open) return null;
+  return (
+    <div className="modal open" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modalbox" style={{ width: "min(680px, 100%)", maxHeight: "90vh", display: "flex", flexDirection: "column", padding: "20px 20px 0" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4, flexShrink: 0 }}>
+          <div>
+            <h2 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ width: 32, height: 32, borderRadius: 8, background: "var(--accent-bg)", color: "var(--accent)", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <IconImport size={16} />
+              </span>
+              Bulk Import — House
+            </h2>
+            <p style={{ margin: "4px 0 0 40px", fontSize: 12, color: "var(--muted)" }}>
+              Import house bills or food &amp; essentials in bulk.
+            </p>
+          </div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4, flexShrink: 0, marginLeft: 8 }} aria-label="Close">
+            <IconClose />
+          </button>
+        </div>
+        <div style={{ overflowY: "auto", flex: 1, minHeight: 0, paddingBottom: 16 }}>
+          <HouseBulkImport onImport={onImport} onImportGrocery={onImportGrocery} onClose={onClose} />
+        </div>
+      </div>
     </div>
   );
 }

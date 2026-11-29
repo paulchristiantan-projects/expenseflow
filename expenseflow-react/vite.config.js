@@ -13,9 +13,9 @@ export default defineConfig({
         "favicon-32.png",
       ],
       manifest: {
-        name: "ExpenseFlow — Personal Finance",
-        short_name: "ExpenseFlow",
-        description: "Track expenses, budgets, shared house costs, loans and travel.",
+        name: "Kuwi — Track · Save · Grow",
+        short_name: "Kuwi",
+        description: "Track income, expenses, and savings. Manage credit cards, shared houses, loans, travel, and salary in one place.",
         theme_color: "#4a5adf",
         background_color: "#4a5adf",
         display: "standalone",

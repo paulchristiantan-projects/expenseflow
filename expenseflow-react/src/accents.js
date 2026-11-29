@@ -1,6 +1,12 @@
 // Accent color presets. Each preset defines the core accent plus the derived
 // tints/shades used across the UI, for both light and dark themes.
 export const ACCENTS = {
+  kuwi: {
+    label: "Kuwi (Owl Brown)",
+    swatch: "#8B5E3C",
+    light: { accent: "#8B5E3C", light: "#C9834A", bg: "#FBF0E8", soft: "#E8C4A0", grad: "linear-gradient(135deg,#7A4E2D 0%,#C9834A 100%)" },
+    dark:  { accent: "#D4914A", light: "#E8B87A", bg: "#2A1A0C", soft: "#4A2E18", grad: "linear-gradient(135deg,#A86B38 0%,#D4914A 100%)" },
+  },
   indigo: {
     label: "Indigo",
     swatch: "#4a5adf",
@@ -51,7 +57,7 @@ export const ACCENTS = {
   },
 };
 
-export const DEFAULT_ACCENT = "indigo";
+export const DEFAULT_ACCENT = "kuwi";
 
 // Apply the chosen accent's variables for the active theme onto :root.
 export function applyAccent(accentKey, theme) {

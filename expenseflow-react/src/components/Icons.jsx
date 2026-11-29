@@ -201,3 +201,140 @@ export function IconSalary({ size = 18 }) {
     </svg>
   );
 }
+
+// ─── Kuwi owl mascot icon ─────────────────────────────────────────────────────
+// Clean outline owl that inherits the accent colour via currentColor.
+// No background — sits directly next to the brand name text.
+export function IconKuwi({ size = 24 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.6"
+      strokeLinecap="round" strokeLinejoin="round">
+      {/* Round head */}
+      <circle cx="12" cy="12.5" r="8.5"/>
+      {/* Ear tufts — short soft bumps, not spikes */}
+      <path d="M9 4.5 Q8.2 2.6 10 3.6" strokeWidth="1.7"/>
+      <path d="M15 4.5 Q15.8 2.6 14 3.6" strokeWidth="1.7"/>
+      {/* Left eye ring */}
+      <circle cx="9.2" cy="11" r="2.3"/>
+      {/* Right eye ring */}
+      <circle cx="14.8" cy="11" r="2.3"/>
+      {/* Pupils */}
+      <circle cx="9.2"  cy="11" r=".85" fill="currentColor" stroke="none"/>
+      <circle cx="14.8" cy="11" r=".85" fill="currentColor" stroke="none"/>
+      {/* Beak */}
+      <path d="M11 14 L12 15.5 L13 14" strokeWidth="1.4"/>
+    </svg>
+  );
+}
+
+// ─── Category icons ───────────────────────────────────────────────────────────
+
+export function IconFoodDining({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      {/* Fork */}
+      <path d="M6 2v2.5M7.5 2v2.5"/>
+      <path d="M6 4.5c0 1 .4 1.5 1.5 1.5V16"/>
+      {/* Knife */}
+      <path d="M12 2c1.2 1 1.5 2.5 0 4.5V16"/>
+    </svg>
+  );
+}
+
+export function IconTransportCar({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3.5 9L5.2 5h7.6L14.5 9"/>
+      <rect x="2" y="9" width="14" height="5" rx="1.5"/>
+      <circle cx="5.5" cy="14" r="1"/>
+      <circle cx="12.5" cy="14" r="1"/>
+      <path d="M2 11.5h14"/>
+    </svg>
+  );
+}
+
+export function IconShoppingBag({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6.5 7V5.5a2.5 2.5 0 0 1 5 0V7"/>
+      <rect x="3" y="7" width="12" height="9" rx="1.5"/>
+      <path d="M7 11h4"/>
+    </svg>
+  );
+}
+
+export function IconReceipt({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 2h10v14l-2-1.5-2 1.5-2-1.5L6 16 4 16V2z"/>
+      <path d="M7 7h4M7 10h3"/>
+    </svg>
+  );
+}
+
+export function IconRefreshLoop({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3.5 9a5.5 5.5 0 1 0 1-3.5"/>
+      <path d="M4.5 2v4H8.5"/>
+    </svg>
+  );
+}
+
+export function IconMonitor({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="3" width="14" height="10" rx="1.5"/>
+      <path d="M6 16h6M9 13v3"/>
+      <path d="M6 8h6M6 10.5h3"/>
+    </svg>
+  );
+}
+
+export function IconBed({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 15V8M16 8v7"/>
+      <path d="M2 10h14"/>
+      <path d="M2 15h14"/>
+      <path d="M2 8V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/>
+      <rect x="7" y="5.5" width="5" height="2.5" rx="1"/>
+    </svg>
+  );
+}
+
+export function IconCoin({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="9" cy="9" r="6.5"/>
+      <path d="M9 6v.5M9 11.5V12"/>
+      <path d="M7.5 10.5a1.5 1.5 0 0 0 3 0c0-.8-1-1.3-1.5-2a1.5 1.5 0 0 1 3 0"/>
+    </svg>
+  );
+}
+
+export function IconMoreDots({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" strokeLinecap="round">
+      <circle cx="4.5" cy="9" r="1.3" fill="currentColor"/>
+      <circle cx="9"   cy="9" r="1.3" fill="currentColor"/>
+      <circle cx="13.5" cy="9" r="1.3" fill="currentColor"/>
+    </svg>
+  );
+}
+
+// Maps a category name to an icon element.
+export function getCatIcon(catName, size = 16) {
+  const n = (catName || "").toLowerCase();
+  if (n.includes("food") || n.includes("dining"))          return <IconFoodDining   size={size} />;
+  if (n.includes("transport"))                              return <IconTransportCar size={size} />;
+  if (n.includes("shopping"))                               return <IconShoppingBag  size={size} />;
+  if (n.includes("bill"))                                   return <IconReceipt      size={size} />;
+  if (n.includes("subscription"))                           return <IconRefreshLoop  size={size} />;
+  if (n.includes("gadget"))                                 return <IconMonitor      size={size} />;
+  if (n.includes("lodg") || n.includes("hotel"))            return <IconBed          size={size} />;
+  if (n.includes("saving"))                                 return <IconCoin         size={size} />;
+  if (n.includes("house"))                                  return <IconHouse        size={size} />;
+  return                                                           <IconMoreDots     size={size} />;
+}

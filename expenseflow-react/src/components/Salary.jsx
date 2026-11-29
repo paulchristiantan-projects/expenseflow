@@ -1,9 +1,14 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { money, monthlySalary, salaryProgression, todayISO } from "../helpers";
 import { estimatePHDeductions } from "../phDeductions";
-import { IconPlus, IconEdit, IconTrash, IconClose, IconSalary } from "./Icons";
+import { IconPlus, IconEdit, IconTrash, IconClose, IconSalary, IconImport } from "./Icons";
 import ConfirmDialog from "./ConfirmDialog";
 import { useToast } from "./Toast";
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
 
 const FREQUENCIES = [
   { value: "monthly",  label: "Monthly" },
@@ -15,6 +20,7 @@ const FREQUENCIES = [
 
 const CHANGE_TYPES = ["Raise", "Promotion", "New job", "Adjustment", "Bonus base"];
 
+// ─── Salary Progression modal ─────────────────────────────────────────────────
 function SalaryModal({ initial, onSave, onClose }) {
   const [amount, setAmount]         = useState(initial?.amount != null ? String(initial.amount) : "");
   const [allowance, setAllowance]   = useState(initial?.allowance != null ? String(initial.allowance) : "");
@@ -40,7 +46,6 @@ function SalaryModal({ initial, onSave, onClose }) {
     const allowMonthly = monthlySalary(Number(allowance) || 0, allowanceFreq);
     if (!(baseMonthly + allowMonthly > 0)) { setErr("Enter an amount first so I can estimate the deductions."); return; }
     const est = estimatePHDeductions(baseMonthly, effectiveDate, allowMonthly, allowanceTaxable);
-    // Store values back in the entry's own frequency (modal inputs are per-frequency)
     const perFreq = (monthlyVal) => {
       switch (frequency) {
         case "annual":   return monthlyVal * 12;
@@ -236,6 +241,224 @@ function SalaryModal({ initial, onSave, onClose }) {
   );
 }
 
+// ─── Actual Income modal ──────────────────────────────────────────────────────
+function IncomeModal({ initial, defaultMonth, onSave, onClose }) {
+  const [month,  setMonth]  = useState(initial?.month  ?? defaultMonth ?? "");
+  const [amount, setAmount] = useState(initial?.amount ? String(initial.amount) : "");
+  const [note,   setNote]   = useState(initial?.note   ?? "");
+  const [busy,   setBusy]   = useState(false);
+  const [err,    setErr]    = useState("");
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!month)                    { setErr("Select a month.");                       return; }
+    if (!(Number(amount) > 0))     { setErr("Enter an amount greater than zero.");    return; }
+    setBusy(true);
+    try {
+      await onSave({ month, amount: Number(amount), note: note.trim() });
+      onClose();
+    } catch (e2) {
+      setErr("Could not save: " + (e2?.message || "unknown error"));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal open" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modalbox" style={{ width: "min(380px, 100%)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+          <h2 style={{ margin: 0 }}>{initial ? "Edit income entry" : "Add income entry"}</h2>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4 }} aria-label="Close">
+            <IconClose />
+          </button>
+        </div>
+        {err && <div className="banner" style={{ marginBottom: 14 }}>{err}</div>}
+        <form onSubmit={submit}>
+          <div className="formgrid">
+            <div className="field full">
+              <label>Month</label>
+              <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} autoFocus={!initial} />
+            </div>
+            <div className="field full">
+              <label>Amount (PHP)</label>
+              <input
+                type="number" step="0.01" min="0"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
+                autoFocus={!!initial}
+              />
+            </div>
+            <div className="field full">
+              <label>Note (optional)</label>
+              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. includes 13th month pay" />
+            </div>
+          </div>
+          <div className="modalactions">
+            <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="submit" className="btn primary" disabled={busy}>
+              {busy ? "Saving…" : initial ? "Save changes" : "Add entry"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── Bulk income parser ───────────────────────────────────────────────────────
+const MONTH_MAP = {
+  january: 1, february: 2, march: 3, april: 4, may: 5, june: 6,
+  july: 7, august: 8, september: 9, october: 10, november: 11, december: 12,
+};
+
+function parseBulkIncome(text, year) {
+  const rows = [];
+  let currentMonthNum = null;
+  let breakdown = [];
+
+  function flush() {
+    if (currentMonthNum === null || breakdown.length === 0) return;
+    const total = Math.round(breakdown.reduce((s, v) => s + v, 0) * 100) / 100;
+    if (total > 0) {
+      rows.push({
+        month: `${year}-${String(currentMonthNum).padStart(2, "0")}`,
+        amount: total,
+        breakdown: [...breakdown],
+      });
+    }
+    currentMonthNum = null;
+    breakdown = [];
+  }
+
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const monthNum = MONTH_MAP[line.toLowerCase()];
+    if (monthNum) { flush(); currentMonthNum = monthNum; breakdown = []; continue; }
+
+    // Parse as a number — strip commas, spaces, currency symbols
+    const num = parseFloat(line.replace(/[₱,\s]/g, ""));
+    if (!isNaN(num) && num > 0 && currentMonthNum !== null) {
+      breakdown.push(Math.round(num * 100) / 100);
+    }
+  }
+  flush();
+  return rows;
+}
+
+// ─── Bulk income modal ────────────────────────────────────────────────────────
+function BulkIncomeModal({ onImport, onClose, existingMonths }) {
+  const [year, setYear]   = useState(String(new Date().getFullYear()));
+  const [text, setText]   = useState("");
+  const [busy, setBusy]   = useState(false);
+  const [err,  setErr]    = useState("");
+
+  const parsed = useMemo(() => (text.trim() ? parseBulkIncome(text, year) : []), [text, year]);
+  const toImport = useMemo(() => parsed.filter((p) => !existingMonths.has(p.month)), [parsed, existingMonths]);
+  const dupCount = parsed.length - toImport.length;
+
+  async function submit() {
+    if (toImport.length === 0) { setErr("No new months to import."); return; }
+    setBusy(true);
+    try { await onImport(toImport); onClose(); }
+    catch (e) { setErr("Import failed: " + (e?.message || "unknown error")); setBusy(false); }
+  }
+
+  return (
+    <div className="modal open" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modalbox" style={{ width: "min(580px, 100%)", maxHeight: "90vh", display: "flex", flexDirection: "column", padding: "20px 20px 0" }}>
+        {/* Header */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexShrink: 0 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Bulk Import Income</h2>
+            <p style={{ margin: "3px 0 0", fontSize: 12, color: "var(--muted)" }}>
+              Paste month names followed by payslip amounts — multiple amounts per month are summed automatically.
+            </p>
+          </div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4, flexShrink: 0 }} aria-label="Close">
+            <IconClose />
+          </button>
+        </div>
+
+        {/* Scrollable body */}
+        <div style={{ overflowY: "auto", flex: 1, minHeight: 0, paddingBottom: 4 }}>
+          {err && <div className="banner" style={{ marginBottom: 14 }}>{err}</div>}
+
+          <div className="formgrid">
+            <div className="field" style={{ maxWidth: 160 }}>
+              <label>Year</label>
+              <input type="number" value={year} min="2000" max="2100" onChange={(e) => setYear(e.target.value)} />
+            </div>
+            <div className="field full">
+              <label>Income data</label>
+              <textarea
+                value={text}
+                onChange={(e) => { setText(e.target.value); setErr(""); }}
+                placeholder={"January\n28,088.24\n67,052.76\n\nFebruary\n26,104.24\n22,716.91"}
+                style={{ minHeight: 160, fontFamily: "var(--font-mono, monospace)", fontSize: 13, resize: "vertical" }}
+                autoFocus
+              />
+              <small style={{ color: "var(--muted)", fontSize: 11 }}>
+                Month name on its own line, then one or more amounts below it.
+              </small>
+            </div>
+          </div>
+
+          {/* Live preview */}
+          {parsed.length > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 8 }}>
+                Preview — {parsed.length} month{parsed.length !== 1 ? "s" : ""} parsed
+                {dupCount > 0 && <span style={{ color: "var(--danger)", marginLeft: 8 }}>{dupCount} already exist (will skip)</span>}
+              </div>
+              <div className="card income-table">
+                <div className="income-col-head" style={{ gridTemplateColumns: "120px 1fr 120px" }}>
+                  <span><em className="income-col-type">Aa</em> Month</span>
+                  <span>Breakdown</span>
+                  <span style={{ textAlign: "right" }}><em className="income-col-type">#</em> Total</span>
+                </div>
+                {parsed.map((p) => {
+                  const isDup   = existingMonths.has(p.month);
+                  const mLabel  = new Date(p.month + "-01").toLocaleString("en-US", { month: "long" });
+                  return (
+                    <div key={p.month} className={`income-entry-row${isDup ? " income-entry-row--empty" : ""}`}
+                      style={{ gridTemplateColumns: "120px 1fr 120px" }}>
+                      <div className="income-entry-month">
+                        <span className="income-page-icon"><IconPage /></span>
+                        <span>{mLabel}</span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--muted)", paddingRight: 12 }}>
+                        {p.breakdown.map((v) => money(v)).join(" + ")}
+                        {isDup && <span style={{ marginLeft: 6, fontStyle: "italic" }}>(exists)</span>}
+                      </div>
+                      <div className="income-entry-right">
+                        <span className="income-entry-amt" style={{ color: isDup ? "var(--muted)" : "var(--accent)", minWidth: 0 }}>
+                          {money(p.amount)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="modalactions" style={{ borderTop: "1px solid var(--line)", margin: "0 -20px", padding: "12px 20px", flexShrink: 0 }}>
+          <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn primary" onClick={submit} disabled={busy || toImport.length === 0}>
+            {busy ? "Importing…" : toImport.length > 0 ? `Import ${toImport.length} month${toImport.length !== 1 ? "s" : ""}` : "Nothing to import"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Growth pill (Salary Progression) ────────────────────────────────────────
 function GrowthPill({ pct }) {
   if (pct == null) {
     return <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 20, color: "var(--muted)", background: "var(--accent-bg)" }}>Starting point</span>;
@@ -257,71 +480,364 @@ function dateLabel(iso) {
   return new Date(iso + "T00:00:00").toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 }
 
+// ─── Salary Progression row (premium redesign) ───────────────────────────────
 function SalaryRow({ entry, isLatest, onEdit, onDelete }) {
   const freqLabel = (FREQUENCIES.find((f) => f.value === entry.frequency) || {}).label || "Monthly";
   return (
-    <div className="card salary-row">
-      <div className="salary-row-icon" style={{ width: 40, height: 40, borderRadius: 10, background: "var(--accent-bg)", color: "var(--accent)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-        <IconSalary />
-      </div>
-      <div className="salary-row-main" style={{ flex: 1, minWidth: 0 }}>
+    <div
+      className="salary-entry-card"
+      style={{ borderLeftColor: isLatest ? "var(--accent)" : "var(--accent-soft)" }}
+    >
+      {/* ── Top: amount + badges + actions ── */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontWeight: 800, fontSize: 16 }}>{money(entry.amount)}</span>
+          <span style={{ fontWeight: 800, fontSize: 20, letterSpacing: "-.02em" }}>{money(entry.amount)}</span>
           <span style={{ fontSize: 12, color: "var(--muted)" }}>/ {freqLabel.toLowerCase()}</span>
           {entry.allowance > 0 && (
             <span style={{ fontSize: 11, fontWeight: 600, color: "var(--accent)", background: "var(--accent-bg)", padding: "2px 8px", borderRadius: 20 }}>
-              +{money(entry.allowance)} {entry.allowanceLabel || "allowance"}
+              + {money(entry.allowance)} {entry.allowanceLabel || "allowance"}
             </span>
           )}
-          {isLatest && <span style={{ fontSize: 10, fontWeight: 700, color: "var(--accent)", background: "var(--accent-bg)", padding: "2px 7px", borderRadius: 20 }}>CURRENT</span>}
-        </div>
-        <div className="salary-row-meta" style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-          {dateLabel(entry.effectiveDate)}
-          {entry.changeType && ` · ${entry.changeType}`}
-          {entry.title && ` · ${entry.title}`}
-          {entry.employer && ` · ${entry.employer}`}
-        </div>
-        {entry.allowance > 0 && (
-          <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2, display: "flex", flexWrap: "wrap", gap: 10 }}>
-            <span>Basic <strong>{money(entry.monthlyBase)}</strong>/mo</span>
-            <span>Allowance <strong>{money(entry.monthlyAllowance)}</strong>/mo{entry.allowanceTaxable === false ? " (non-taxable)" : ""}</span>
-          </div>
-        )}
-        {entry.monthlyDeductions > 0 && (
-          <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2, display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <span>Net ≈ <strong style={{ color: "var(--accent)" }}>{money(entry.monthlyNet)}</strong>/mo</span>
-            <span style={{ color: "var(--muted)" }}>
-              (− {money(entry.monthlyDeductions)}:
-              {entry.monthlySSS > 0 && ` SSS ${money(entry.monthlySSS)}`}
-              {entry.monthlyPhilhealth > 0 && ` · PH ${money(entry.monthlyPhilhealth)}`}
-              {entry.monthlyPagibig > 0 && ` · PI ${money(entry.monthlyPagibig)}`}
-              {entry.monthlyTax > 0 && ` · Tax ${money(entry.monthlyTax)}`})
+          {isLatest && (
+            <span style={{ fontSize: 10, fontWeight: 700, color: "#fff", background: "var(--accent)", padding: "2px 8px", borderRadius: 20, letterSpacing: ".04em" }}>
+              CURRENT
             </span>
-          </div>
-        )}
-        {entry.note && <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2, fontStyle: "italic" }}>{entry.note}</div>}
+          )}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          <GrowthPill pct={entry.growthPct} />
+          <button className="tx-delete-btn" title="Edit"   onClick={() => onEdit(entry)}><IconEdit  size={14}/></button>
+          <button className="tx-delete-btn" title="Delete" onClick={() => onDelete(entry)}><IconTrash size={14}/></button>
+        </div>
       </div>
-      <div className="salary-row-growth" style={{ textAlign: "right", flexShrink: 0 }}>
-        <GrowthPill pct={entry.growthPct} />
+
+      {/* ── Meta: date · change type · title · employer · growth amount ── */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 12, color: "var(--muted)" }}>{dateLabel(entry.effectiveDate)}</span>
+        {entry.changeType && (
+          <span style={{ fontSize: 11, fontWeight: 600, color: "var(--muted)", background: "var(--accent-bg)", padding: "1px 7px", borderRadius: 10 }}>
+            {entry.changeType}
+          </span>
+        )}
+        {entry.title    && <span style={{ fontSize: 12, color: "var(--muted)" }}>· {entry.title}</span>}
+        {entry.employer && <span style={{ fontSize: 12, color: "var(--muted)" }}>· {entry.employer}</span>}
         {entry.growthAmount != null && entry.growthAmount !== 0 && (
-          <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: entry.growthAmount > 0 ? "var(--good)" : "var(--danger)", marginLeft: 2 }}>
             {entry.growthAmount > 0 ? "+" : ""}{money(entry.growthAmount)}/mo
-          </div>
+          </span>
         )}
       </div>
-      <div className="salary-row-actions" style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-        <button className="tx-delete-btn" title="Edit" onClick={() => onEdit(entry)}><IconEdit size={15} /></button>
-        <button className="tx-delete-btn" title="Delete" onClick={() => onDelete(entry)}><IconTrash size={15} /></button>
-      </div>
+
+      {/* ── Net breakdown (only if deductions present) ── */}
+      {entry.monthlyDeductions > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap", paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+          <div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".05em" }}>
+              Net take-home
+            </div>
+            <div style={{ fontSize: 15, fontWeight: 800, color: "var(--accent)" }}>
+              {money(entry.monthlyNet)}
+              <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>/mo</span>
+            </div>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "3px 12px", fontSize: 11, color: "var(--muted)" }}>
+            {entry.monthlySSS       > 0 && <span>SSS {money(entry.monthlySSS)}</span>}
+            {entry.monthlyPhilhealth > 0 && <span>PhilHealth {money(entry.monthlyPhilhealth)}</span>}
+            {entry.monthlyPagibig   > 0 && <span>Pag-IBIG {money(entry.monthlyPagibig)}</span>}
+            {entry.monthlyTax       > 0 && <span>Tax {money(entry.monthlyTax)}</span>}
+          </div>
+        </div>
+      )}
+
+      {entry.note && <div style={{ fontSize: 12, color: "var(--muted)", fontStyle: "italic" }}>{entry.note}</div>}
     </div>
   );
 }
 
-export default function Salary({ salaries, onAdd, onUpdate, onDelete }) {
+// ─── Page / document icon (Notion-style row indicator) ───────────────────────
+function IconPage({ size = 13 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 13 13" fill="none"
+      stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 1.5h5.5L10.5 4.5V11.5a.8.8 0 0 1-.8.8H2.8a.8.8 0 0 1-.8-.8V2.3a.8.8 0 0 1 .8-.8z"/>
+      <path d="M7.5 1.5V5h3"/>
+    </svg>
+  );
+}
+
+// ─── Year income table (premium redesign) ────────────────────────────────────
+function YearIncomeTable({ year, entries, onAdd, onEdit, onDelete }) {
+  const monthMap = useMemo(() => {
+    const m = {};
+    entries.forEach((e) => { m[e.month] = e; });
+    return m;
+  }, [entries]);
+
+  const total = entries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+
+  return (
+    <div className="card income-yr-card">
+      {/* ── Year header ── */}
+      <div className="income-yr-head">
+        <div className="income-yr-left">
+          <span className="income-yr-dot" />
+          <div>
+            <div className="income-yr-num">{year}</div>
+            <div className="income-yr-sub">{entries.length} of 12 months recorded</div>
+          </div>
+        </div>
+        {total > 0 && (
+          <div className="income-yr-right">
+            <div className="income-yr-sum-label">Year Total</div>
+            <div className="income-yr-sum-val">{money(total)}</div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Month rows (December → January) ── */}
+      {[...MONTH_NAMES].reverse().map((name, i) => {
+        const monthIndex = 11 - i;
+        const monthKey   = `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
+        const entry      = monthMap[monthKey];
+
+        return (
+          <div key={monthKey} className={`income-mth-row${!entry ? " income-mth-row--empty" : ""}`}>
+            {/* Month name + indicator dot */}
+            <div className="income-mth-name">
+              <span className="income-mth-indicator" />
+              <span className="income-mth-label">{name}</span>
+            </div>
+
+            {/* Amount */}
+            <div className="income-mth-amount">
+              {entry
+                ? <span className="income-mth-amt">{money(entry.amount)}</span>
+                : <span className="income-mth-dash">—</span>}
+            </div>
+
+            {/* Actions */}
+            <div className="income-mth-actions">
+              {entry ? (
+                <>
+                  <button className="tx-delete-btn" title="Edit"   onClick={() => onEdit(entry)}><IconEdit  size={13}/></button>
+                  <button className="tx-delete-btn" title="Delete" onClick={() => onDelete(entry)}><IconTrash size={13}/></button>
+                </>
+              ) : (
+                <button className="tx-delete-btn income-mth-add-btn"
+                  title={`Add income for ${name} ${year}`}
+                  onClick={() => onAdd(monthKey)}>
+                  <IconPlus size={13}/>
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      {/* ── Year total footer ── */}
+      {total > 0 && (
+        <div className="income-yr-footer">
+          <span>Total · {entries.length} month{entries.length !== 1 ? "s" : ""}</span>
+          <span className="income-yr-footer-val">{money(total)}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Actual Income tab ────────────────────────────────────────────────────────
+function ActualIncomeTab({ actualIncome, onAdd, onUpdate, onDelete, onBatchSeed, addRef, bulkRef }) {
+  const [modalOpen,     setModalOpen]     = useState(false);
+  const [editing,       setEditing]       = useState(null);
+  const [defaultMonth,  setDefaultMonth]  = useState("");
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [bulkOpen,      setBulkOpen]      = useState(false);
+  const toast = useToast();
+
+  // Expose handlers to parent via refs so it can trigger them from the tab bar
+  useEffect(() => {
+    if (addRef)  addRef.current  = (month = "") => { setEditing(null); setDefaultMonth(month); setModalOpen(true); };
+    if (bulkRef) bulkRef.current = ()            => setBulkOpen(true);
+  }, [addRef, bulkRef]);
+
+  const currentYear = String(new Date().getFullYear());
+
+  const existingMonths = useMemo(
+    () => new Set(actualIncome.map((e) => e.month)),
+    [actualIncome],
+  );
+
+  // Group by year (newest first), always include current year
+  const byYear = useMemo(() => {
+    const map = new Map();
+    actualIncome.forEach((entry) => {
+      const yr = entry.month.slice(0, 4);
+      if (!map.has(yr)) map.set(yr, []);
+      map.get(yr).push(entry);
+    });
+    if (!map.has(currentYear)) map.set(currentYear, []);
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [actualIncome, currentYear]);
+
+  // KPI stats
+  const stats = useMemo(() => {
+    if (actualIncome.length === 0) return null;
+
+    const grandTotal = actualIncome.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+
+    // This year total
+    const thisYearEntries = actualIncome.filter((e) => e.month.startsWith(currentYear));
+    const thisYearTotal   = thisYearEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+
+    // Previous year total (for YoY)
+    const prevYear        = String(Number(currentYear) - 1);
+    const prevYearEntries = actualIncome.filter((e) => e.month.startsWith(prevYear));
+    const prevYearTotal   = prevYearEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const yoyPct = prevYearTotal > 0
+      ? ((thisYearTotal - prevYearTotal) / prevYearTotal) * 100
+      : null;
+
+    // Best single month
+    const best = actualIncome.reduce((a, b) =>
+      (Number(b.amount) || 0) > (Number(a.amount) || 0) ? b : a, actualIncome[0]);
+    const bestLabel = best
+      ? new Date(best.month + "-01").toLocaleString("en-US", { month: "short", year: "numeric" })
+      : null;
+
+    return { grandTotal, thisYearTotal, thisYearCount: thisYearEntries.length, yoyPct, best, bestLabel, totalMonths: actualIncome.length };
+  }, [actualIncome, currentYear]);
+
+  function openAdd(month = "") {
+    setEditing(null);
+    setDefaultMonth(month);
+    setModalOpen(true);
+  }
+
+  function openEdit(entry) {
+    setEditing(entry);
+    setDefaultMonth(entry.month);
+    setModalOpen(true);
+  }
+
+  async function handleSave(data) {
+    if (editing) { await onUpdate(editing.id, data); toast.success("Income entry updated."); }
+    else         { await onAdd(data);                toast.success("Income entry added."); }
+  }
+
+  async function handleBulkImport(rows) {
+    await onBatchSeed(rows.map((r) => ({ month: r.month, amount: r.amount })));
+    toast.success(`Imported ${rows.length} month${rows.length !== 1 ? "s" : ""}.`);
+  }
+
+  async function confirmDelete() {
+    const e = pendingDelete;
+    setPendingDelete(null);
+    try { await onDelete(e.id); toast.success("Entry removed."); }
+    catch (err) { toast.error("Delete failed: " + err.message); }
+  }
+
+  return (
+    <>
+      {/* ── KPI strip ── */}
+      {stats && (
+        <div className="grid income-kpis" style={{ marginBottom: 20 }}>
+          <div className="card kpi">
+            <div className="label">{currentYear} total</div>
+            <div className="value">{money(stats.thisYearTotal)}</div>
+            <small>
+              {stats.thisYearCount} month{stats.thisYearCount !== 1 ? "s" : ""}
+              {stats.yoyPct != null && (
+                <span style={{ marginLeft: 6, fontWeight: 700, color: stats.yoyPct >= 0 ? "var(--good)" : "var(--danger)" }}>
+                  {stats.yoyPct >= 0 ? "▲" : "▼"} {Math.abs(stats.yoyPct).toFixed(1)}% YoY
+                </span>
+              )}
+            </small>
+          </div>
+          <div className="card kpi kpi-accent">
+            <div className="label">Best month</div>
+            <div className="value">{money(Number(stats.best?.amount) || 0)}</div>
+            <small>{stats.bestLabel || "—"}</small>
+          </div>
+          <div className="card kpi">
+            <div className="label">All-time total</div>
+            <div className="value">{money(stats.grandTotal)}</div>
+            <small>{stats.totalMonths} month{stats.totalMonths !== 1 ? "s" : ""} recorded</small>
+          </div>
+        </div>
+      )}
+
+      {/* ── Empty state ── */}
+      {actualIncome.length === 0 ? (
+        <div className="card">
+          <div className="empty" style={{ padding: "48px 20px" }}>
+            <div style={{ marginBottom: 12, opacity: 0.4 }}><IconSalary size={40} /></div>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>No income recorded yet</div>
+            <div style={{ fontSize: 12, color: "var(--muted)" }}>
+              Use the "Add month" button to log your monthly take-home pay.
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {byYear.map(([year, entries]) => (
+            <YearIncomeTable
+              key={year}
+              year={year}
+              entries={entries}
+              onAdd={openAdd}
+              onEdit={openEdit}
+              onDelete={setPendingDelete}
+            />
+          ))}
+        </div>
+      )}
+
+      {modalOpen && (
+        <IncomeModal
+          initial={editing}
+          defaultMonth={defaultMonth}
+          onSave={handleSave}
+          onClose={() => { setModalOpen(false); setEditing(null); setDefaultMonth(""); }}
+        />
+      )}
+
+      {bulkOpen && (
+        <BulkIncomeModal
+          existingMonths={existingMonths}
+          onImport={handleBulkImport}
+          onClose={() => setBulkOpen(false)}
+        />
+      )}
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        danger
+        title="Delete this income entry?"
+        message="This removes the monthly income record. This cannot be undone."
+        confirmLabel="Delete"
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
+    </>
+  );
+}
+
+// ─── Main Salary component ────────────────────────────────────────────────────
+export default function Salary({ salaries, onAdd, onUpdate, onDelete, actualIncome, onAddIncome, onUpdateIncome, onDeleteIncome, onBatchSeedIncome }) {
+  const [salaryTab, setSalaryTab] = useState(() => {
+    const saved = localStorage.getItem("salaryTab");
+    return ["progression", "income"].includes(saved) ? saved : "income";
+  });
   const [modalOpen, setModalOpen]         = useState(false);
   const [editing, setEditing]             = useState(null);
   const [pendingDelete, setPendingDelete] = useState(null);
   const toast = useToast();
+
+  // Refs to call into ActualIncomeTab from the tab bar
+  const incomeAddRef  = useRef(null);
+  const incomeBulkRef = useRef(null);
+
+  useEffect(() => { localStorage.setItem("salaryTab", salaryTab); }, [salaryTab]);
 
   const progression = useMemo(() => salaryProgression(salaries), [salaries]);
   const latest = progression[0] || null;
@@ -363,73 +879,163 @@ export default function Salary({ salaries, onAdd, onUpdate, onDelete }) {
 
   return (
     <>
+      {/* Page header — title only, no button */}
       <div className="salary-header">
         <div>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Salary Progression</h2>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Salary</h2>
           <p style={{ margin: "4px 0 0", color: "var(--muted)", fontSize: 13 }}>
-            Log every pay change with its effective date and watch your income grow over time.
+            {salaryTab === "progression"
+              ? "Log every pay change and watch your income grow over time."
+              : "Track your monthly take-home pay across all years."}
           </p>
         </div>
-        <button className="btn primary salary-add-btn" onClick={openAdd}><IconPlus /> Add entry</button>
       </div>
 
-      {stats && (
-        <div className="grid salary-kpis" style={{ marginBottom: 18 }}>
-          <div className="card kpi">
-            <div className="label">Basic + Allowance (monthly)</div>
-            <div className="value" style={{ fontSize: 20 }}>
-              {money(stats.base)}
-              {stats.allowance > 0 && <span style={{ fontSize: 14, color: "var(--muted)", fontWeight: 600 }}> + {money(stats.allowance)}</span>}
+      {/* Tab bar + right-aligned action buttons on the same row */}
+      <div className="tab-actions-row">
+        <div className="tab-bar">
+          <button className={`tab-btn${salaryTab === "income" ? " active" : ""}`} onClick={() => setSalaryTab("income")}>
+            Actual Income
+          </button>
+          <button className={`tab-btn${salaryTab === "progression" ? " active" : ""}`} onClick={() => setSalaryTab("progression")}>
+            Salary Progression
+          </button>
+        </div>
+        <div className="tab-bar-btns">
+          {salaryTab === "income" && (
+            <>
+              <button className="btn secondary" onClick={() => incomeBulkRef.current?.()}>
+                <IconImport size={14} /> Bulk Import
+              </button>
+              <button className="btn primary" onClick={() => incomeAddRef.current?.()}>
+                <IconPlus /> Add month
+              </button>
+            </>
+          )}
+          {salaryTab === "progression" && (
+            <button className="btn primary salary-add-btn" onClick={openAdd}>
+              <IconPlus /> Add entry
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ── Salary Progression tab ── */}
+      {salaryTab === "progression" && (
+        <>
+          {/* Current salary hero */}
+          {latest && (
+            <div style={{
+              background: "var(--accent-bg)", border: "1px solid var(--accent-soft)",
+              borderRadius: "var(--radius)", padding: "20px 24px", marginBottom: 18,
+              display: "flex", justifyContent: "space-between", alignItems: "flex-start",
+              gap: 16, flexWrap: "wrap",
+            }}>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent)", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 8 }}>
+                  Current salary
+                </div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-.03em" }}>{money(latest.monthlyGross)}</span>
+                  <span style={{ fontSize: 13, color: "var(--muted)", fontWeight: 500 }}>/mo gross</span>
+                </div>
+                {latest.monthlyDeductions > 0 && (
+                  <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 6 }}>
+                    Net take-home{" "}
+                    <strong style={{ color: "var(--accent)", fontWeight: 800 }}>{money(latest.monthlyNet)}/mo</strong>
+                    <span style={{ fontSize: 12 }}>{" "}(after {money(latest.monthlyDeductions)} deductions)</span>
+                  </div>
+                )}
+              </div>
+              {stats?.totalGrowth != null && (
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 4 }}>
+                    Total career growth
+                  </div>
+                  <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: "-.02em", color: stats.totalGrowth >= 0 ? "var(--good)" : "var(--danger)" }}>
+                    {stats.totalGrowth >= 0 ? "+" : ""}{stats.totalGrowth.toFixed(1)}%
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
+                    {stats.raises} change{stats.raises !== 1 ? "s" : ""} · {progression.length} entries
+                  </div>
+                </div>
+              )}
             </div>
-            <small>{stats.allowance > 0 ? "basic + allowance (shown separately)" : "basic pay"}</small>
-          </div>
-          <div className="card kpi">
-            <div className="label">Deductions (monthly)</div>
-            <div className="value">{stats.deductions > 0 ? `− ${money(stats.deductions)}` : "—"}</div>
-            <small>SSS · PhilHealth · Pag-IBIG · tax</small>
-          </div>
-          <div className="card kpi kpi-accent">
-            <div className="label">Net take-home (monthly)</div>
-            <div className="value">{money(stats.net)}</div>
-            <small>≈ {money(stats.annualNet)} / year</small>
-          </div>
-          <div className="card kpi">
-            <div className="label">Total growth</div>
-            <div className="value">{stats.totalGrowth == null ? "—" : `${stats.totalGrowth >= 0 ? "+" : ""}${stats.totalGrowth.toFixed(1)}%`}</div>
-            <small>{stats.raises} change{stats.raises !== 1 ? "s" : ""} · {progression.length} entries</small>
-          </div>
-        </div>
+          )}
+
+          {/* KPI strip */}
+          {stats && (
+            <div className="grid salary-kpis" style={{ marginBottom: 18 }}>
+              <div className="card kpi">
+                <div className="label">Basic + Allowance (monthly)</div>
+                <div className="value" style={{ fontSize: 20 }}>
+                  {money(stats.base)}
+                  {stats.allowance > 0 && <span style={{ fontSize: 14, color: "var(--muted)", fontWeight: 600 }}> + {money(stats.allowance)}</span>}
+                </div>
+                <small>{stats.allowance > 0 ? "basic + allowance" : "basic pay"}</small>
+              </div>
+              <div className="card kpi">
+                <div className="label">Deductions (monthly)</div>
+                <div className="value">{stats.deductions > 0 ? `− ${money(stats.deductions)}` : "—"}</div>
+                <small>SSS · PhilHealth · Pag-IBIG · tax</small>
+              </div>
+              <div className="card kpi kpi-accent">
+                <div className="label">Net take-home (monthly)</div>
+                <div className="value">{money(stats.net)}</div>
+                <small>≈ {money(stats.annualNet)} / year</small>
+              </div>
+              <div className="card kpi">
+                <div className="label">Annual gross</div>
+                <div className="value">{money(stats.annual)}</div>
+                <small>{progression.length} entries on record</small>
+              </div>
+            </div>
+          )}
+
+          {progression.length === 0 ? (
+            <div className="card">
+              <div className="empty" style={{ padding: "48px 20px" }}>
+                <div style={{ marginBottom: 12, opacity: .4 }}><IconSalary size={40} /></div>
+                <div style={{ fontWeight: 600, marginBottom: 6 }}>No salary history yet</div>
+                <div style={{ fontSize: 12 }}>Add your current salary to start tracking progression over time.</div>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {progression.map((entry, i) => (
+                <SalaryRow key={entry.id} entry={entry} isLatest={i === 0} onEdit={openEdit} onDelete={setPendingDelete} />
+              ))}
+            </div>
+          )}
+
+          {modalOpen && (
+            <SalaryModal initial={editing} onSave={handleSave} onClose={() => setModalOpen(false)} />
+          )}
+
+          <ConfirmDialog
+            open={!!pendingDelete}
+            danger
+            title="Delete this salary entry?"
+            message="This removes the entry from your progression history. This cannot be undone."
+            confirmLabel="Delete"
+            onConfirm={confirmDelete}
+            onCancel={() => setPendingDelete(null)}
+          />
+        </>
       )}
 
-      {progression.length === 0 ? (
-        <div className="card">
-          <div className="empty" style={{ padding: "48px 20px" }}>
-            <div style={{ marginBottom: 12, opacity: .4 }}><IconSalary size={40} /></div>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>No salary history yet</div>
-            <div style={{ fontSize: 12 }}>Add your current salary to start tracking progression over time.</div>
-          </div>
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {progression.map((entry, i) => (
-            <SalaryRow key={entry.id} entry={entry} isLatest={i === 0} onEdit={openEdit} onDelete={setPendingDelete} />
-          ))}
-        </div>
+      {/* ── Actual Income tab ── */}
+      {salaryTab === "income" && (
+        <ActualIncomeTab
+          actualIncome={actualIncome ?? []}
+          onAdd={onAddIncome}
+          onUpdate={onUpdateIncome}
+          onDelete={onDeleteIncome}
+          onBatchSeed={onBatchSeedIncome}
+          addRef={incomeAddRef}
+          bulkRef={incomeBulkRef}
+        />
       )}
-
-      {modalOpen && (
-        <SalaryModal initial={editing} onSave={handleSave} onClose={() => setModalOpen(false)} />
-      )}
-
-      <ConfirmDialog
-        open={!!pendingDelete}
-        danger
-        title="Delete this salary entry?"
-        message="This removes the entry from your progression history. This cannot be undone."
-        confirmLabel="Delete"
-        onConfirm={confirmDelete}
-        onCancel={() => setPendingDelete(null)}
-      />
     </>
   );
 }

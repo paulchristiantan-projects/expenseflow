@@ -28,7 +28,8 @@ const TUITION     = "tuition";
 const OTHER_EXP   = "otherExpense";
 const S_TUITION   = "sharedHouseTuition";
 const S_OTHER_EXP = "sharedHouseOther";
-const SALARIES    = "salaries";
+const SALARIES      = "salaries";
+const ACTUAL_INCOME = "actualIncome";
 
 export function useStore(uid, syncTarget = null) {
   // syncTarget: { houseId, ownerUid } — when set, all house/grocery writes mirror to shared collections
@@ -43,6 +44,7 @@ export function useStore(uid, syncTarget = null) {
   const [tuition, setTuition] = useState([]);
   const [otherExpense, setOtherExpense] = useState([]);
   const [salaries, setSalaries] = useState([]);
+  const [actualIncome, setActualIncome] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(isFirebaseConfigured ? null : "config");
 
@@ -62,7 +64,8 @@ export function useStore(uid, syncTarget = null) {
     const groceryQuery = query(collection(db, GROCERY),  where("uid", "==", uid));
     const tuitionQuery = query(collection(db, TUITION),  where("uid", "==", uid));
     const otherExpQuery= query(collection(db, OTHER_EXP),where("uid", "==", uid));
-    const salariesQuery= query(collection(db, SALARIES), where("uid", "==", uid));
+    const salariesQuery    = query(collection(db, SALARIES), where("uid", "==", uid));
+    const actualIncomeQuery= query(collection(db, ACTUAL_INCOME), where("uid", "==", uid));
 
     const unsubTx = onSnapshot(txQuery, (s) => {
       setTx(s.docs.map((d) => ({ id: d.id, ...d.data() })));
@@ -81,8 +84,9 @@ export function useStore(uid, syncTarget = null) {
     const unsubTuition = onSnapshot(tuitionQuery,  (s) => setTuition(s.docs.map((d)      => ({ id: d.id, ...d.data() }))), onErr("tuition"));
     const unsubOtherExp= onSnapshot(otherExpQuery, (s) => setOtherExpense(s.docs.map((d) => ({ id: d.id, ...d.data() }))), onErr("otherExpense"));
     const unsubSalaries= onSnapshot(salariesQuery, (s) => setSalaries(s.docs.map((d) => ({ id: d.id, ...d.data() }))), onErr("salaries"));
+    const unsubActualIncome = onSnapshot(actualIncomeQuery, (s) => setActualIncome(s.docs.map((d) => ({ id: d.id, ...d.data() }))), onErr("actualIncome"));
 
-    return () => { unsubTx(); unsubOthers(); unsubWallets(); unsubCats(); unsubLoans(); unsubDebts(); unsubHouse(); unsubGrocery(); unsubTuition(); unsubOtherExp(); unsubSalaries(); };
+    return () => { unsubTx(); unsubOthers(); unsubWallets(); unsubCats(); unsubLoans(); unsubDebts(); unsubHouse(); unsubGrocery(); unsubTuition(); unsubOtherExp(); unsubSalaries(); unsubActualIncome(); };
   }, [uid]);
 
   const addTx = useCallback(async ({ date, amount, desc, category }) => {
@@ -324,6 +328,40 @@ export function useStore(uid, syncTarget = null) {
 
   const delSalary = useCallback((id) => deleteDoc(doc(db, SALARIES, id)), []);
 
+  // Actual income — monthly take-home records
+  const addActualIncome = useCallback(async (data) => {
+    await addDoc(collection(db, ACTUAL_INCOME), {
+      month:  data.month,                    // "YYYY-MM"
+      amount: Number(data.amount) || 0,
+      note:   data.note || "",
+      uid,
+    });
+  }, [uid]);
+
+  const updateActualIncome = useCallback(async (id, data) => {
+    await updateDoc(doc(db, ACTUAL_INCOME, id), {
+      month:  data.month,
+      amount: Number(data.amount) || 0,
+      note:   data.note || "",
+    });
+  }, []);
+
+  const delActualIncome = useCallback((id) => deleteDoc(doc(db, ACTUAL_INCOME, id)), []);
+
+  // Seed a batch of actual-income entries in one Firestore write.
+  const batchAddActualIncome = useCallback(async (entries = []) => {
+    const batch = writeBatch(db);
+    entries.forEach((entry) => {
+      batch.set(doc(collection(db, ACTUAL_INCOME)), {
+        month:  entry.month,
+        amount: Number(entry.amount) || 0,
+        note:   entry.note || "",
+        uid,
+      });
+    });
+    await batch.commit();
+  }, [uid]);
+
   const delTx    = useCallback((id) => deleteDoc(doc(db, TX, id)),     []);
   const delOther = useCallback((id) => deleteDoc(doc(db, OTHERS, id)), []);
 
@@ -341,5 +379,5 @@ export function useStore(uid, syncTarget = null) {
     return docs.length;
   }, [uid]);
 
-  return { tx, others, house, grocery, tuition, otherExpense, salaries, wallets, customCats, loans, debts, loading, error, addTx, importMany, addOther, delTx, delOther, deleteMonth, addWallet, updateWallet, delWallet, addCategory, delCategory, addLoan, updateLoan, delLoan, addDebt, updateDebt, delDebt, addSalary, updateSalary, delSalary, addHouse, updateHouse, delHouse, importManyHouse, addGrocery, delGrocery, importManyGrocery, addTuition, delTuition, addOtherExpense, delOtherExpense };
+  return { tx, others, house, grocery, tuition, otherExpense, salaries, actualIncome, wallets, customCats, loans, debts, loading, error, addTx, importMany, addOther, delTx, delOther, deleteMonth, addWallet, updateWallet, delWallet, addCategory, delCategory, addLoan, updateLoan, delLoan, addDebt, updateDebt, delDebt, addSalary, updateSalary, delSalary, addActualIncome, updateActualIncome, delActualIncome, batchAddActualIncome, addHouse, updateHouse, delHouse, importManyHouse, addGrocery, delGrocery, importManyGrocery, addTuition, delTuition, addOtherExpense, delOtherExpense };
 }
