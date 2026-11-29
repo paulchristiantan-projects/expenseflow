@@ -1,9 +1,32 @@
-import { useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { money, monthLabel, salaryProgression } from "../helpers";
 import {
   IconChevronRight, IconBudget, IconHouse, IconTransactions,
   IconTravel, IconLoan, IconDebt, IconSalary, IconCreditCard,
+  IconNotes, IconCalendar, IconTask, IconNotebook,
 } from "./Icons";
+
+// ─── Live clock ───────────────────────────────────────────────────────────────
+function LiveClock() {
+  const [now, setNow] = useState(new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const pad = n => String(n).padStart(2, "0");
+  const h   = now.getHours() % 12 || 12;
+  const m   = pad(now.getMinutes());
+  const s   = pad(now.getSeconds());
+  const ap  = now.getHours() >= 12 ? "PM" : "AM";
+  return (
+    <div className="home-clock">
+      <span className="home-clock-hm">{pad(h)}:{m}</span>
+      <span className="home-clock-sep">:</span>
+      <span className="home-clock-sec">{s}</span>
+      <span className="home-clock-ampm">{ap}</span>
+    </div>
+  );
+}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 function nextSoaDate(soaDay) {
@@ -170,10 +193,13 @@ export default function Home({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
 
-      {/* ── Greeting ── */}
-      <div style={{ marginBottom: 24 }}>
-        <div style={{ fontSize: 12, color: "var(--muted)", letterSpacing: ".04em", marginBottom: 4 }}>{today}</div>
-        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: "-.02em" }}>{greeting}, {displayName}!</h1>
+      {/* ── Greeting + live clock ── */}
+      <div className="home-greeting-row" style={{ marginBottom: 24 }}>
+        <div>
+          <div style={{ fontSize: 12, color: "var(--muted)", letterSpacing: ".04em", marginBottom: 4 }}>{today}</div>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: "-.02em" }}>{greeting}, {displayName}!</h1>
+        </div>
+        <LiveClock />
       </div>
 
       {/* ── Summary KPI strip ── */}
@@ -264,6 +290,17 @@ export default function Home({
           <QuickTile icon={<IconLoan size={18}/>}         title="Loans"           sub="Installments & payoff"      accent="#d97706"  onClick={() => onView("loans")}        />
           <QuickTile icon={<IconDebt size={18}/>}         title="Owed to Me"      sub="Track debts & repayments"   accent="#7c3aed"  onClick={() => onView("debts")}        />
           <QuickTile icon={<IconTravel size={18}/>}       title="Travel"          sub="Trips & group expenses"     accent="#e11d63"  onClick={() => onView("travel")}       />
+        </div>
+      </div>
+
+      {/* ── Workspace quick access ── */}
+      <div>
+        <SectionDivider label="Workspace" />
+        <div className="home-quick-grid">
+          <QuickTile icon={<IconCalendar size={18}/>} title="Calendar" sub="Events, birthdays & reminders" accent="#0288D1" onClick={() => onView("calendar")} />
+          <QuickTile icon={<IconNotes size={18}/>}    title="Notes"    sub="Write & organise your thoughts" accent="#7B1FA2" onClick={() => onView("notes")}    />
+          <QuickTile icon={<IconNotebook size={18}/>} title="Notebook" sub="Rich text, multiple notebooks"  accent="#10B981" onClick={() => onView("notebook")} />
+          <QuickTile icon={<IconTask size={18}/>}     title="Tasks"    sub="Sticky notes & to-dos"          accent="#F57C00" onClick={() => onView("tasks")}    />
         </div>
       </div>
 

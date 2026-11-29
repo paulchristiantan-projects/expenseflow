@@ -25,11 +25,16 @@ import HouseExpenses, { HouseBulkImport, HouseMonthlySummary } from "./component
 import HouseDashboard from "./components/HouseDashboard";import SharedHouse  from "./components/SharedHouse";
 import Travel        from "./components/Travel";
 import CreditCards  from "./components/CreditCards";
+import Notes        from "./components/Notes";
+import Tasks        from "./components/Tasks";
+import CalendarPage from "./components/CalendarPage";
+import Notebook     from "./components/Notebook";
 import { applyAccent, DEFAULT_ACCENT, ACCENTS } from "./accents";
 import MonthPicker from "./components/MonthPicker";
 import {
   IconHome, IconTransactions, IconYear,
   IconImport, IconProfile, IconLogout, IconLeaf, IconPlus, IconBudget, IconHouse, IconTravel, IconLoan, IconDebt, IconSalary, IconCreditCard, IconKuwi,
+  IconNotes, IconCalendar, IconTask, IconNotebook,
 } from "./components/Icons";
 
 function getGreeting() {
@@ -170,7 +175,7 @@ export default function App() {
   const { tx, others, house, grocery, tuition, otherExpense, wallets, customCats, loading, error } = store;
   const categoryList = useMemo(() => mergedCategories(customCats), [customCats]);
 
-  const VALID_VIEWS = ["dashboard", "budget", "creditcards", "loans", "debts", "salary", "personal", "shared-house", "travel", "profile", "year"];
+  const VALID_VIEWS = ["dashboard", "budget", "creditcards", "loans", "debts", "salary", "personal", "shared-house", "travel", "profile", "year", "notes", "tasks", "calendar", "notebook"];
   const [view,      setView]      = useState(() => {
     const saved = localStorage.getItem("view");
     return VALID_VIEWS.includes(saved) ? saved : "dashboard";
@@ -291,8 +296,11 @@ export default function App() {
 
   const displayName = user.displayName || user.email?.split("@")[0] || "there";
   const today = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const isWorkspace = view === "notes" || view === "tasks" || view === "calendar" || view === "notebook";
+
   const hideTopBar = view === "profile" || view === "budget" || view === "dashboard"
-    || view === "personal" || view === "shared-house" || view === "travel" || view === "loans" || view === "debts" || view === "salary" || view === "creditcards";
+    || view === "personal" || view === "shared-house" || view === "travel" || view === "loans" || view === "debts" || view === "salary" || view === "creditcards"
+    || view === "notes" || view === "tasks" || view === "calendar" || view === "notebook";
 
   const personalViews = ["personal"];
 
@@ -304,7 +312,7 @@ export default function App() {
         <div className="brand-icon"><IconKuwi size={58} /></div>
         <div className="brand-name">Ku<span>wi</span></div>
       </div>
-      <div className="nav-section-label">Menu</div>
+      <div className="nav-section-label">Finance</div>
       <nav className="nav">
         <button className={view === "dashboard" ? "active" : ""} onClick={() => navTo("dashboard")}>
           <span className="nav-icon"><IconHome /></span><span>Home</span>
@@ -367,6 +375,20 @@ export default function App() {
               {travelStore.trips.length}
             </span>
           )}
+        </button>
+        <hr className="nav-divider" />
+        <div className="nav-section-label">Workspace</div>
+        <button className={view === "calendar" ? "active" : ""} onClick={() => navTo("calendar")}>
+          <span className="nav-icon"><IconCalendar /></span><span>Calendar</span>
+        </button>
+        <button className={view === "notes"    ? "active" : ""} onClick={() => navTo("notes")}>
+          <span className="nav-icon"><IconNotes /></span><span>Notes</span>
+        </button>
+        <button className={view === "notebook" ? "active" : ""} onClick={() => navTo("notebook")}>
+          <span className="nav-icon"><IconNotebook /></span><span>Notebook</span>
+        </button>
+        <button className={view === "tasks"    ? "active" : ""} onClick={() => navTo("tasks")}>
+          <span className="nav-icon"><IconTask /></span><span>Tasks</span>
         </button>
         <hr className="nav-divider" />
         <div className="nav-section-label">Account</div>
@@ -514,6 +536,11 @@ export default function App() {
             <Travel travelStore={travelStore} userEmail={user.email} />
           </div>
         )}
+        {/* ── Workspace ── */}
+        {view === "notes"    && <Notes    uid={user.uid} />}
+        {view === "tasks"    && <Tasks    uid={user.uid} />}
+        {view === "calendar" && <CalendarPage uid={user.uid} />}
+        {view === "notebook" && <Notebook uid={user.uid} />}
       </main>
 
       <AddModal

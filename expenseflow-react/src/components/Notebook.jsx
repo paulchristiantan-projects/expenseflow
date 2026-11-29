@@ -1,0 +1,627 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
+import { db } from "../firebase";
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
+import {
+  collection, addDoc, updateDoc, deleteDoc,
+  doc, onSnapshot, query, where, serverTimestamp,
+} from "firebase/firestore";
+import { IconPlus, IconTrash, IconClose, IconEdit } from "./Icons";
+import ConfirmDialog from "./ConfirmDialog";
+
+// ─── Notebook colour palette ──────────────────────────────────────────────────
+const NB_COLORS = [
+  "#3B82F6","#10B981","#F59E0B","#EF4444",
+  "#8B5CF6","#EC4899","#06B6D4","#64748B",
+];
+
+// ─── Formatting toolbar ───────────────────────────────────────────────────────
+const TOOLBAR = [
+  { id:"bold",        label:"B",   title:"Bold (Ctrl+B)",         cmd:"bold" },
+  { id:"italic",      label:"I",   title:"Italic (Ctrl+I)",       cmd:"italic" },
+  { id:"underline",   label:"U",   title:"Underline (Ctrl+U)",    cmd:"underline" },
+  { id:"strike",      label:"S",   title:"Strikethrough",         cmd:"strikeThrough" },
+  { id:"sep1" },
+  { id:"h1",          label:"H1",  title:"Heading 1",             block:"h1" },
+  { id:"h2",          label:"H2",  title:"Heading 2",             block:"h2" },
+  { id:"h3",          label:"H3",  title:"Heading 3",             block:"h3" },
+  { id:"p",           label:"¶",   title:"Normal text",           block:"p" },
+  { id:"sep2" },
+  { id:"ul",          label:"•—",  title:"Bullet list",           cmd:"insertUnorderedList" },
+  { id:"ol",          label:"1—",  title:"Numbered list",         cmd:"insertOrderedList" },
+  { id:"blockquote",  label:"❝",   title:"Blockquote",            block:"blockquote" },
+  { id:"sep3" },
+  { id:"alignL",      label:"≡L",  title:"Align left",            cmd:"justifyLeft" },
+  { id:"alignC",      label:"≡C",  title:"Center",                cmd:"justifyCenter" },
+  { id:"alignR",      label:"≡R",  title:"Align right",           cmd:"justifyRight" },
+  { id:"sep4" },
+  { id:"indent",      label:"→|",  title:"Indent",                cmd:"indent" },
+  { id:"outdent",     label:"|←",  title:"Outdent",               cmd:"outdent" },
+  { id:"sep5" },
+  { id:"link",        label:"link",   title:"Insert / edit link (Ctrl+K)", special:"link" },
+  { id:"unlink",      label:"unlink", title:"Remove link",                 cmd:"unlink" },
+  { id:"image",       label:"image",  title:"Insert image",                special:"image" },
+];
+
+function timeAgo(ts) {
+  if (!ts) return "";
+  const d  = ts.toDate ? ts.toDate() : new Date(ts);
+  const diff = Math.floor((Date.now() - d) / 1000);
+  if (diff < 5)  return "just now";
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
+  return d.toLocaleTimeString("en-US", { hour:"numeric", minute:"2-digit" });
+}
+
+// ─── Component ───────────────────────────────────────────────────────────────
+export default function Notebook({ uid }) {
+  const [notebooks, setNotebooks] = useState([]);
+  const [pages,     setPages]     = useState([]);
+  const [selNbId,   setSelNbId]   = useState(null);
+  const [selPageId, setSelPageId] = useState(null);
+  const [pageTitle, setPageTitle] = useState("");
+  const [saveStatus, setSaveStatus] = useState("saved"); // "saved"|"saving"|"unsaved"
+  const [lastSaved,  setLastSaved]  = useState(null);
+  const [nbModal,  setNbModal]   = useState(null); // {mode:"new"|"edit", nb?}
+  const [nbName,   setNbName]    = useState("");
+  const [nbColor,  setNbColor]   = useState(NB_COLORS[0]);
+  const [confirmDel, setConfirmDel] = useState(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true); // mobile toggle
+
+  const editorRef  = useRef(null);
+  const contentRef = useRef("");
+  const saveTimer  = useRef(null);
+  const savedRange = useRef(null);  // stores selection before toolbar popover opens
+  const fileInputRef = useRef(null);
+
+  // ── Tool panel state (link / image) ──────────────────────────────────────
+  const [toolPanel,  setToolPanel]  = useState(null); // null | "link" | "image"
+  const [panelVal,   setPanelVal]   = useState("");
+  const [imageTab,   setImageTab]   = useState("url"); // "url" | "file"
+  const [uploading,  setUploading]  = useState(false);
+
+  // ── Firestore listeners ──────────────────────────────────────────────────
+  useEffect(() => {
+    if (!uid) return;
+    const q = query(collection(db,"notebooks"), where("uid","==",uid));
+    return onSnapshot(q, snap => {
+      const nbs = snap.docs
+        .map(d => ({ id:d.id, ...d.data() }))
+        .sort((a,b) => (a.createdAt?.seconds??0) - (b.createdAt?.seconds??0));
+      setNotebooks(nbs);
+      if (nbs.length && !selNbId) setSelNbId(nbs[0].id);
+    });
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid) return;
+    const q = query(collection(db,"notebookPages"), where("uid","==",uid));
+    return onSnapshot(q, snap => {
+      setPages(
+        snap.docs
+          .map(d => ({ id:d.id, ...d.data() }))
+          .sort((a,b) => (b.updatedAt?.seconds??0) - (a.updatedAt?.seconds??0))
+      );
+    });
+  }, [uid]);
+
+  // ── When selected page changes, load content into editor ─────────────────
+  useEffect(() => {
+    const page = pages.find(p => p.id === selPageId);
+    if (!page) {
+      setPageTitle("");
+      contentRef.current = "";
+      if (editorRef.current) editorRef.current.innerHTML = "";
+      return;
+    }
+    setPageTitle(page.title || "");
+    contentRef.current = page.content || "";
+    if (editorRef.current) editorRef.current.innerHTML = page.content || "";
+    setSaveStatus("saved");
+    setLastSaved(page.updatedAt);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selPageId]); // only reload editor when page id changes, not on every pages update
+
+  // ── Auto-save ─────────────────────────────────────────────────────────────
+  const triggerSave = useCallback(() => {
+    if (!selPageId) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    setSaveStatus("unsaved");
+    saveTimer.current = setTimeout(async () => {
+      setSaveStatus("saving");
+      try {
+        await updateDoc(doc(db,"notebookPages",selPageId), {
+          title:   pageTitle.trim() || "Untitled",
+          content: contentRef.current,
+          updatedAt: serverTimestamp(),
+        });
+        setSaveStatus("saved");
+        setLastSaved(new Date());
+      } catch { setSaveStatus("unsaved"); }
+    }, 1500);
+  }, [selPageId, pageTitle]);
+
+  function handleEditorInput() {
+    contentRef.current = editorRef.current?.innerHTML || "";
+    triggerSave();
+  }
+
+  function handleTitleChange(e) {
+    setPageTitle(e.target.value);
+    triggerSave();
+  }
+
+  // Save immediately before switching pages
+  async function flushSave() {
+    if (!selPageId || saveStatus === "saved") return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    await updateDoc(doc(db,"notebookPages",selPageId), {
+      title:   pageTitle.trim() || "Untitled",
+      content: contentRef.current,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  async function switchPage(pageId) {
+    await flushSave();
+    setSelPageId(pageId);
+    setSidebarOpen(false); // close sidebar on mobile
+  }
+
+  async function switchNotebook(nbId) {
+    await flushSave();
+    setSelNbId(nbId);
+    setSelPageId(null);
+  }
+
+  // ── CRUD: Notebooks ──────────────────────────────────────────────────────
+  function openNewNb() { setNbName(""); setNbColor(NB_COLORS[0]); setNbModal({ mode:"new" }); }
+  function openEditNb(nb) { setNbName(nb.name); setNbColor(nb.color || NB_COLORS[0]); setNbModal({ mode:"edit", nb }); }
+
+  async function saveNb() {
+    if (!nbName.trim()) return;
+    if (nbModal.mode === "new") {
+      const ref = await addDoc(collection(db,"notebooks"), {
+        uid, name: nbName.trim(), color: nbColor, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      });
+      setSelNbId(ref.id);
+    } else {
+      await updateDoc(doc(db,"notebooks",nbModal.nb.id), { name: nbName.trim(), color: nbColor, updatedAt: serverTimestamp() });
+    }
+    setNbModal(null);
+  }
+
+  async function deleteNb(nb) {
+    // delete all pages first
+    const nbPages = pages.filter(p => p.notebookId === nb.id);
+    await Promise.all(nbPages.map(p => deleteDoc(doc(db,"notebookPages",p.id))));
+    await deleteDoc(doc(db,"notebooks",nb.id));
+    setSelNbId(notebooks.find(n => n.id !== nb.id)?.id ?? null);
+    setSelPageId(null);
+    setConfirmDel(null);
+  }
+
+  // ── CRUD: Pages ───────────────────────────────────────────────────────────
+  async function newPage() {
+    if (!selNbId) return;
+    const ref = await addDoc(collection(db,"notebookPages"), {
+      uid, notebookId: selNbId, title:"Untitled page", content:"",
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    setSelPageId(ref.id);
+    setTimeout(() => editorRef.current?.focus(), 100);
+  }
+
+  async function deletePage(page) {
+    if (page.id === selPageId) setSelPageId(null);
+    await deleteDoc(doc(db,"notebookPages",page.id));
+    setConfirmDel(null);
+  }
+
+  // ── Keyboard shortcuts in editor ──────────────────────────────────────────
+  function handleEditorKey(e) {
+    if (e.ctrlKey || e.metaKey) {
+      if (e.key==="b") { e.preventDefault(); execFmt("bold"); }
+      if (e.key==="i") { e.preventDefault(); execFmt("italic"); }
+      if (e.key==="u") { e.preventDefault(); execFmt("underline"); }
+      if (e.key==="k") { e.preventDefault(); saveSelection(); openLinkPanel(); }
+      if (e.key==="z") { /* allow native undo */ }
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      e.shiftKey ? execFmt("outdent") : execFmt("indent");
+    }
+  }
+
+  // ── Selection save / restore (needed for toolbar popovers) ──────────────
+  function saveSelection() {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) savedRange.current = sel.getRangeAt(0).cloneRange();
+  }
+  function restoreSelection() {
+    const sel = window.getSelection();
+    if (savedRange.current) { sel.removeAllRanges(); sel.addRange(savedRange.current); }
+  }
+
+  // ── Link helpers ──────────────────────────────────────────────────────────
+  function openLinkPanel() {
+    saveSelection();
+    // Pre-fill if selection is already inside a link
+    const a = window.getSelection()?.anchorNode?.parentElement?.closest("a");
+    setPanelVal(a?.href || "");
+    setToolPanel("link");
+  }
+  function applyLink() {
+    if (!panelVal.trim()) return;
+    let url = panelVal.trim();
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+    restoreSelection();
+    document.execCommand("createLink", false, url);
+    // Open links in new tab
+    editorRef.current?.querySelectorAll("a:not([target])").forEach(a => {
+      a.target = "_blank"; a.rel = "noopener noreferrer";
+    });
+    handleEditorInput();
+    setToolPanel(null); setPanelVal("");
+  }
+
+  // ── Image helpers ─────────────────────────────────────────────────────────
+  function openImagePanel() { saveSelection(); setImageTab("url"); setPanelVal(""); setToolPanel("image"); }
+
+  function insertImageUrl() {
+    let url = panelVal.trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+    restoreSelection();
+    document.execCommand("insertImage", false, url);
+    // Style the inserted image
+    setTimeout(() => {
+      editorRef.current?.querySelectorAll("img:not([data-styled])").forEach(img => {
+        img.style.cssText = "max-width:100%;border-radius:8px;margin:8px 0;display:block;box-shadow:0 2px 12px rgba(0,0,0,.1)";
+        img.setAttribute("data-styled","1");
+      });
+      handleEditorInput();
+    }, 50);
+    setToolPanel(null); setPanelVal("");
+  }
+
+  async function handleFileUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { alert("Please select an image file."); return; }
+    setUploading(true);
+    try {
+      const storage = getStorage();
+      const path    = `notebooks/${uid}/${Date.now()}_${file.name}`;
+      const sRef    = storageRef(storage, path);
+      await uploadBytes(sRef, file);
+      const url     = await getDownloadURL(sRef);
+      restoreSelection();
+      document.execCommand("insertImage", false, url);
+      setTimeout(() => {
+        editorRef.current?.querySelectorAll("img:not([data-styled])").forEach(img => {
+          img.style.cssText = "max-width:100%;border-radius:8px;margin:8px 0;display:block;box-shadow:0 2px 12px rgba(0,0,0,.1)";
+          img.setAttribute("data-styled","1");
+        });
+        handleEditorInput();
+      }, 50);
+      setToolPanel(null);
+    } catch (err) { alert("Upload failed: " + err.message); }
+    finally { setUploading(false); if (fileInputRef.current) fileInputRef.current.value = ""; }
+  }
+
+  // ── Formatting helpers ────────────────────────────────────────────────────
+  function execFmt(cmd, value) {
+    editorRef.current?.focus();
+    document.execCommand(cmd, false, value ?? null);
+    handleEditorInput();
+  }
+  function execBlock(tag) {
+    editorRef.current?.focus();
+    document.execCommand("formatBlock", false, tag);
+    handleEditorInput();
+  }
+  function handleToolbarBtn(item) {
+    if (item.cmd)     execFmt(item.cmd);
+    if (item.block)   execBlock(item.block);
+    if (item.special === "link")  openLinkPanel();
+    if (item.special === "image") openImagePanel();
+  }
+
+  // ── Derived ───────────────────────────────────────────────────────────────
+  const selNb    = notebooks.find(n => n.id === selNbId);
+  const selPage  = pages.find(p => p.id === selPageId);
+  const nbPages  = pages.filter(p => p.notebookId === selNbId)
+                        .sort((a,b) => (b.updatedAt?.seconds??0)-(a.updatedAt?.seconds??0));
+
+  function stripHtml(html) {
+    return html?.replace(/<[^>]*>/g,"")?.slice(0,80) || "No content";
+  }
+
+  // ── Render ────────────────────────────────────────────────────────────────
+  return (
+    <div className="nb-wrap">
+
+      {/* ── Page header ── */}
+      <div className="ws-page-header" style={{ marginBottom:16 }}>
+        <div>
+          <div className="ws-page-eyebrow">Workspace</div>
+          <h1 className="ws-page-title">Notebooks</h1>
+        </div>
+        <div style={{ display:"flex", gap:8 }}>
+          <button className="nb-sidebar-toggle btn secondary" onClick={() => setSidebarOpen(o=>!o)}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <line x1="2" y1="4" x2="14" y2="4"/><line x1="2" y1="8" x2="14" y2="8"/><line x1="2" y1="12" x2="14" y2="12"/>
+            </svg>
+          </button>
+          <button className="btn primary" onClick={openNewNb}>
+            <IconPlus size={14} /> New notebook
+          </button>
+        </div>
+      </div>
+
+      <div className="nb-layout">
+
+        {/* ── Sidebar ── */}
+        <aside className={`nb-sidebar${sidebarOpen ? " nb-sidebar--open" : ""}`}>
+          <div className="nb-sidebar-head">
+            <span className="nb-sidebar-label">Notebooks</span>
+            <button className="nb-icon-btn" onClick={openNewNb} title="New notebook"><IconPlus size={14}/></button>
+          </div>
+
+          <div className="nb-nb-list">
+            {notebooks.length === 0 && (
+              <div className="nb-empty-hint">No notebooks yet.<br/>Click + to create one.</div>
+            )}
+            {notebooks.map(nb => (
+              <div key={nb.id}
+                className={`nb-nb-item${selNbId===nb.id ? " nb-nb-item--active" : ""}`}
+                onClick={() => switchNotebook(nb.id)}>
+                <span className="nb-nb-dot" style={{ background: nb.color || NB_COLORS[0] }} />
+                <span className="nb-nb-name">{nb.name}</span>
+                <div className="nb-nb-actions">
+                  <button onClick={e => { e.stopPropagation(); openEditNb(nb); }} title="Rename"><IconEdit size={12}/></button>
+                  <button onClick={e => { e.stopPropagation(); setConfirmDel({ type:"notebook", item:nb }); }} title="Delete"><IconTrash size={12}/></button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {selNbId && (
+            <>
+              <div className="nb-sidebar-head" style={{ marginTop:16 }}>
+                <span className="nb-sidebar-label" style={{ color: selNb?.color }}>
+                  {selNb?.name} · Pages
+                </span>
+                <button className="nb-icon-btn" onClick={newPage} title="New page"><IconPlus size={14}/></button>
+              </div>
+
+              <div className="nb-page-list">
+                {nbPages.length === 0 && (
+                  <div className="nb-empty-hint">No pages yet.</div>
+                )}
+                {nbPages.map(pg => (
+                  <div key={pg.id}
+                    className={`nb-page-item${selPageId===pg.id ? " nb-page-item--active" : ""}`}
+                    style={{ borderLeftColor: selPageId===pg.id ? (selNb?.color||"var(--accent)") : "transparent" }}
+                    onClick={() => switchPage(pg.id)}>
+                    <div className="nb-page-title">{pg.title || "Untitled"}</div>
+                    <div className="nb-page-preview">{stripHtml(pg.content)}</div>
+                    <button className="nb-page-del" onClick={e => { e.stopPropagation(); setConfirmDel({ type:"page", item:pg }); }}>
+                      <IconTrash size={11}/>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </aside>
+
+        {/* ── Editor area ── */}
+        <div className="nb-editor-wrap">
+          {!selNbId ? (
+            <div className="nb-welcome">
+              <div className="nb-welcome-icon">
+                <svg width="48" height="48" viewBox="0 0 18 18" fill="none" stroke="var(--muted)" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="4" y="1" width="11" height="16" rx="1.5"/>
+                  <path d="M4 5h-1a1 1 0 0 0-1 1v0a1 1 0 0 0 1 1h1"/><path d="M4 9h-1a1 1 0 0 0-1 1v0a1 1 0 0 0 1 1h1"/>
+                  <path d="M4 13h-1a1 1 0 0 0-1 1v0a1 1 0 0 0 1 1h1"/>
+                  <line x1="8" y1="6" x2="13" y2="6"/><line x1="8" y1="9" x2="13" y2="9"/><line x1="8" y1="12" x2="11" y2="12"/>
+                </svg>
+              </div>
+              <h3>Your notebooks</h3>
+              <p>Create a notebook to start writing. Each notebook can have multiple pages.</p>
+              <button className="btn primary" onClick={openNewNb}><IconPlus size={14}/> New notebook</button>
+            </div>
+          ) : !selPageId ? (
+            <div className="nb-welcome">
+              <div className="nb-welcome-icon" style={{ color: selNb?.color }}>
+                <svg width="40" height="40" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M9 2v14M2 9h14"/>
+                </svg>
+              </div>
+              <h3 style={{ color: selNb?.color }}>{selNb?.name}</h3>
+              <p>{nbPages.length} page{nbPages.length !== 1 ? "s" : ""} in this notebook</p>
+              <button className="btn primary" style={{ background: selNb?.color, boxShadow:`0 4px 14px ${selNb?.color}44` }}
+                onClick={newPage}>
+                <IconPlus size={14}/> New page
+              </button>
+            </div>
+          ) : (
+            <div className="nb-editor">
+
+              {/* Notebook accent strip */}
+              <div className="nb-editor-strip" style={{ background: selNb?.color || "var(--accent)" }} />
+
+              {/* Toolbar */}
+              <div className="nb-toolbar">
+                {TOOLBAR.map((item, i) =>
+                  item.id.startsWith("sep") ? (
+                    <div key={i} className="nb-toolbar-sep" />
+                  ) : item.special === "link" ? (
+                    <button key={item.id} className={`nb-toolbar-btn${toolPanel==="link" ? " nb-toolbar-btn--active" : ""}`}
+                      title={item.title} onMouseDown={e => { e.preventDefault(); toolPanel==="link" ? setToolPanel(null) : openLinkPanel(); }}>
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M5.5 8.5a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5L6 3"/><path d="M8.5 5.5a3.5 3.5 0 0 0-5 0l-2 2a3.5 3.5 0 0 0 5 5L8 11"/>
+                      </svg>
+                    </button>
+                  ) : item.special === "image" ? (
+                    <button key={item.id} className={`nb-toolbar-btn${toolPanel==="image" ? " nb-toolbar-btn--active" : ""}`}
+                      title={item.title} onMouseDown={e => { e.preventDefault(); toolPanel==="image" ? setToolPanel(null) : openImagePanel(); }}>
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="1" y="1" width="12" height="12" rx="2"/><circle cx="4.5" cy="4.5" r="1"/><path d="M13 9l-3.5-3.5-3 3L5 7 1 11"/>
+                      </svg>
+                    </button>
+                  ) : (
+                    <button key={item.id}
+                      className="nb-toolbar-btn"
+                      title={item.title}
+                      onMouseDown={e => { e.preventDefault(); handleToolbarBtn(item); }}>
+                      <span style={{
+                        fontWeight: item.id==="bold" ? 900 : item.id==="h1"||item.id==="h2"||item.id==="h3" ? 800 : 400,
+                        fontStyle:  item.id==="italic" ? "italic" : "normal",
+                        textDecoration: item.id==="underline" ? "underline" : item.id==="strike" ? "line-through" : "none",
+                        fontSize: item.id==="h1" ? 11 : 13,
+                      }}>
+                        {item.label}
+                      </span>
+                    </button>
+                  )
+                )}
+                <div style={{ flex:1 }} />
+                <div className="nb-save-status">
+                  {saveStatus === "saving"  && <span className="nb-status--saving">Saving...</span>}
+                  {saveStatus === "unsaved" && <span className="nb-status--unsaved">Unsaved</span>}
+                  {saveStatus === "saved"   && lastSaved && (
+                    <span className="nb-status--saved">Saved {timeAgo(lastSaved)}</span>
+                  )}
+                </div>
+              </div>
+
+              {/* ── Tool panel: link / image ── */}
+              {toolPanel === "link" && (
+                <div className="nb-tool-panel">
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M5.5 8.5a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5L6 3"/><path d="M8.5 5.5a3.5 3.5 0 0 0-5 0l-2 2a3.5 3.5 0 0 0 5 5L8 11"/>
+                  </svg>
+                  <input autoFocus className="nb-tool-input" value={panelVal}
+                    onChange={e => setPanelVal(e.target.value)}
+                    onKeyDown={e => { if (e.key==="Enter") applyLink(); if (e.key==="Escape") setToolPanel(null); }}
+                    placeholder="https://example.com" />
+                  <button className="btn primary" style={{ padding:"5px 14px", fontSize:12 }} onClick={applyLink}>Insert</button>
+                  <button className="btn secondary" style={{ padding:"5px 10px", fontSize:12 }} onClick={() => setToolPanel(null)}>Cancel</button>
+                </div>
+              )}
+
+              {toolPanel === "image" && (
+                <div className="nb-tool-panel nb-tool-panel--image">
+                  {/* Tabs */}
+                  <div className="nb-img-tabs">
+                    <button className={`nb-img-tab${imageTab==="url" ? " nb-img-tab--active" : ""}`} onClick={() => setImageTab("url")}>URL</button>
+                    <button className={`nb-img-tab${imageTab==="file" ? " nb-img-tab--active" : ""}`} onClick={() => setImageTab("file")}>Upload</button>
+                  </div>
+                  {imageTab === "url" ? (
+                    <>
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="1" y="1" width="12" height="12" rx="2"/><circle cx="4.5" cy="4.5" r="1"/><path d="M13 9l-3.5-3.5-3 3L5 7 1 11"/>
+                      </svg>
+                      <input autoFocus className="nb-tool-input" value={panelVal}
+                        onChange={e => setPanelVal(e.target.value)}
+                        onKeyDown={e => { if (e.key==="Enter") insertImageUrl(); if (e.key==="Escape") setToolPanel(null); }}
+                        placeholder="https://example.com/image.jpg" />
+                      <button className="btn primary" style={{ padding:"5px 14px", fontSize:12 }} onClick={insertImageUrl}>Insert</button>
+                    </>
+                  ) : (
+                    <>
+                      <label className="nb-upload-btn">
+                        {uploading ? "Uploading..." : "Choose image"}
+                        <input ref={fileInputRef} type="file" accept="image/*" style={{ display:"none" }} onChange={handleFileUpload} disabled={uploading} />
+                      </label>
+                      <span style={{ fontSize:11, color:"var(--muted)" }}>JPG, PNG, GIF, WebP</span>
+                    </>
+                  )}
+                  <button className="btn secondary" style={{ padding:"5px 10px", fontSize:12, marginLeft:"auto" }} onClick={() => setToolPanel(null)}>Close</button>
+                </div>
+              )}
+
+              {/* Title */}
+              <div className="nb-title-wrap">
+                <input
+                  className="nb-title"
+                  value={pageTitle}
+                  onChange={handleTitleChange}
+                  placeholder="Page title..."
+                />
+                <div className="nb-meta">
+                  {selNb && <span className="nb-meta-nb" style={{ color: selNb.color }}>{selNb.name}</span>}
+                  {selPage?.updatedAt && (
+                    <span className="nb-meta-date">
+                      Last edited {timeAgo(selPage.updatedAt)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Content editor */}
+              <div
+                ref={editorRef}
+                className="nb-content"
+                contentEditable
+                suppressContentEditableWarning
+                onInput={handleEditorInput}
+                onKeyDown={handleEditorKey}
+                data-placeholder="Start writing..."
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── New / Edit notebook modal ── */}
+      {nbModal && createPortal(
+        <div className="modal open" onClick={() => setNbModal(null)}>
+          <div className="modalbox" style={{ maxWidth:400 }} onClick={e => e.stopPropagation()}>
+            <h2>{nbModal.mode==="new" ? "New notebook" : "Rename notebook"}</h2>
+            <div className="formgrid" style={{ gridTemplateColumns:"1fr" }}>
+              <div className="field full">
+                <label>Name</label>
+                <input autoFocus value={nbName} onChange={e => setNbName(e.target.value)}
+                  placeholder="e.g. Work, Personal, Ideas..." />
+              </div>
+              <div className="field full">
+                <label>Color</label>
+                <div className="nb-color-grid">
+                  {NB_COLORS.map(c => (
+                    <button key={c} type="button" onClick={() => setNbColor(c)}
+                      className={`nb-color-swatch${nbColor===c ? " nb-color-swatch--active" : ""}`}
+                      style={{ background: c }} />
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="modalactions">
+              <button className="btn secondary" onClick={() => setNbModal(null)}>Cancel</button>
+              <button className="btn primary" onClick={saveNb}
+                style={{ background: nbColor, boxShadow:`0 4px 14px ${nbColor}44` }}
+                disabled={!nbName.trim()}>
+                {nbModal.mode==="new" ? "Create" : "Save"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ── Delete confirm ── */}
+      {confirmDel && (
+        <ConfirmDialog open danger
+          message={confirmDel.type==="notebook"
+            ? `Delete notebook "${confirmDel.item.name}"? All pages inside will also be deleted.`
+            : `Delete page "${confirmDel.item.title}"? This cannot be undone.`}
+          onConfirm={() => confirmDel.type==="notebook" ? deleteNb(confirmDel.item) : deletePage(confirmDel.item)}
+          onCancel={() => setConfirmDel(null)}
+        />
+      )}
+    </div>
+  );
+}

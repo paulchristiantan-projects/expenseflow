@@ -202,9 +202,129 @@ export function IconSalary({ size = 18 }) {
   );
 }
 
+// ─── Workspace icons ──────────────────────────────────────────────────────────
+
+export function IconNotes({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 2h7l3 3v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/>
+      <path d="M11 2v3h3"/>
+      <path d="M6 8h6M6 11h6M6 14h4"/>
+    </svg>
+  );
+}
+
+export function IconCalendar({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="3" width="14" height="13" rx="2"/>
+      <path d="M6 2v2M12 2v2M2 7h14"/>
+      <circle cx="6"  cy="11" r=".75" fill="currentColor" stroke="none"/>
+      <circle cx="9"  cy="11" r=".75" fill="currentColor" stroke="none"/>
+      <circle cx="12" cy="11" r=".75" fill="currentColor" stroke="none"/>
+      <circle cx="6"  cy="14" r=".75" fill="currentColor" stroke="none"/>
+      <circle cx="9"  cy="14" r=".75" fill="currentColor" stroke="none"/>
+    </svg>
+  );
+}
+
+// ─── Calendar category icons ───────────────────────────────────────────────────
+
+export function IconCatAppointment({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="3" width="14" height="13" rx="2"/>
+      <path d="M6 2v2M12 2v2M2 7h14"/>
+      <circle cx="11.5" cy="12" r="3"/>
+      <path d="M11.5 10.5V12l1 1"/>
+    </svg>
+  );
+}
+
+export function IconCatBirthday({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 16v-6a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/>
+      <path d="M1 16h16"/>
+      <path d="M6 9V7M9 9V7M12 9V7"/>
+      <path d="M9 5c0-1 1-1.5 1-2.5a1 1 0 0 0-2 0C8 3.5 9 4 9 5z"/>
+    </svg>
+  );
+}
+
+export function IconCatEvent({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="9,1.5 11,7 17,7 12.5,10.5 14.5,16 9,12.5 3.5,16 5.5,10.5 1,7 7,7"/>
+    </svg>
+  );
+}
+
+export function IconCatMeeting({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="6.5" cy="6" r="2.5"/>
+      <path d="M2 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/>
+      <circle cx="13" cy="6" r="2"/>
+      <path d="M13 12c1.7.3 3 1.5 3 4"/>
+    </svg>
+  );
+}
+
+export function IconCatReminder({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M9 2a5 5 0 0 1 5 5v3l1.5 2.5h-13L4 10V7a5 5 0 0 1 5-5z"/>
+      <path d="M7 14.5a2 2 0 0 0 4 0"/>
+    </svg>
+  );
+}
+
+export function IconCatHoliday({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="3" y1="2" x2="3" y2="16"/>
+      <path d="M3 2 L14 6 L3 10 Z"/>
+    </svg>
+  );
+}
+
+export function IconCatLeave({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="7" width="14" height="9" rx="2"/>
+      <path d="M6 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+      <line x1="9" y1="10" x2="9" y2="13"/>
+      <line x1="7.5" y1="11.5" x2="10.5" y2="11.5"/>
+    </svg>
+  );
+}
+
+export function IconNotebook({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="1" width="11" height="16" rx="1.5"/>
+      <path d="M4 5h-1a1 1 0 0 0-1 1v0a1 1 0 0 0 1 1h1"/>
+      <path d="M4 9h-1a1 1 0 0 0-1 1v0a1 1 0 0 0 1 1h1"/>
+      <path d="M4 13h-1a1 1 0 0 0-1 1v0a1 1 0 0 0 1 1h1"/>
+      <line x1="8" y1="6" x2="13" y2="6"/>
+      <line x1="8" y1="9" x2="13" y2="9"/>
+      <line x1="8" y1="12" x2="11" y2="12"/>
+    </svg>
+  );
+}
+
+export function IconTask({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2" width="14" height="14" rx="2.5"/>
+      <path d="M5.5 7l2 2 4-4"/>
+      <path d="M5.5 12h7"/>
+    </svg>
+  );
+}
+
 // ─── Kuwi owl mascot icon ─────────────────────────────────────────────────────
-// Clean outline owl that inherits the accent colour via currentColor.
-// No background — sits directly next to the brand name text.
 export function IconKuwi({ size = 24 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
