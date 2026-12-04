@@ -9,12 +9,52 @@ import {
 import { IconTrash, IconClose } from "./Icons";
 import ConfirmDialog from "./ConfirmDialog";
 
+// ─── Location SVG icons ───────────────────────────────────────────────────────
+
+const IcoOffice = ({ size = 18 }) => (
+  <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="2" width="14" height="15" rx="1.5"/>
+    <path d="M2 6.5h14"/>
+    <path d="M6 6.5v10.5M12 6.5v10.5"/>
+    <rect x="6.5" y="9.5"  width="1.8" height="1.8" rx=".4" fill="currentColor" stroke="none"/>
+    <rect x="9.7"  y="9.5"  width="1.8" height="1.8" rx=".4" fill="currentColor" stroke="none"/>
+    <rect x="6.5" y="13"   width="1.8" height="1.8" rx=".4" fill="currentColor" stroke="none"/>
+    <rect x="9.7"  y="13"   width="1.8" height="1.8" rx=".4" fill="currentColor" stroke="none"/>
+  </svg>
+);
+
+const IcoHome = ({ size = 18 }) => (
+  <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M1.5 8L9 2l7.5 6V16a1 1 0 0 1-1 1h-4v-4H7.5v4h-4a1 1 0 0 1-1-1V8z"/>
+    <path d="M7 11.5h4"/>
+  </svg>
+);
+
+const IcoPlay = ({ size = 18 }) => (
+  <svg width={size} height={size} viewBox="0 0 20 20" fill="none">
+    <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.8"/>
+    <path d="M10 6v4l2.5 2.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>
+);
+
+const IcoStop = ({ size = 18 }) => (
+  <svg width={size} height={size} viewBox="0 0 20 20" fill="none">
+    <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.8"/>
+    <rect x="7" y="7" width="6" height="6" rx="1.4" fill="currentColor"/>
+  </svg>
+);
+
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const DAYS_SHORT  = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS_FULL = [
   "January","February","March","April","May","June",
   "July","August","September","October","November","December",
+];
+
+const LOCATIONS = [
+  { key: "office", label: "Office", color: "#4a5adf", bg: "#eef2ff", Icon: IcoOffice },
+  { key: "home",   label: "Home",   color: "#059669", bg: "#ecfdf5", Icon: IcoHome   },
 ];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -256,6 +296,14 @@ function DayDetail({ selectedDate, logs, activeLog, elapsed, onDelete }) {
                         ? <span className="tl-detail-entry-livelabel">Live</span>
                         : <span>{fmtTime(entry.clockOut)}</span>
                       }
+                      {entry.location && (() => {
+                        const loc = LOCATIONS.find(l => l.key === entry.location);
+                        return loc ? (
+                          <span className="tl-loc-badge" style={{ background: loc.bg, color: loc.color }}>
+                            <loc.Icon size={11} /> {loc.label}
+                          </span>
+                        ) : null;
+                      })()}
                     </div>
                     {entry.note && (
                       <div className="tl-detail-entry-note">"{entry.note}"</div>
@@ -287,6 +335,9 @@ export default function TimeLog({ uid, displayName }) {
   const [busy,        setBusy]        = useState(false);
   const [noteModal,   setNoteModal]   = useState(false);
   const [pendingNote, setPendingNote] = useState("");
+  const [pendingLocation, setPendingLocation] = useState(
+    () => localStorage.getItem("tl_location") || "office"
+  );
   const [confirmDel,  setConfirmDel]  = useState(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [selDate,     setSelDate]     = useState(null);  // null = show today
@@ -322,8 +373,10 @@ export default function TimeLog({ uid, displayName }) {
         clockOut: null,
         duration: null,
         note: "",
+        location: pendingLocation,
         createdAt: serverTimestamp(),
       });
+      localStorage.setItem("tl_location", pendingLocation);
     } finally { setBusy(false); }
   }
 
@@ -430,12 +483,36 @@ export default function TimeLog({ uid, displayName }) {
             <span className="tl-status-label">
               {activeLog ? "Currently clocked in" : "Ready to clock in"}
             </span>
+            {activeLog?.location && (() => {
+              const loc = LOCATIONS.find(l => l.key === activeLog.location);
+              return loc ? (
+                <span className="tl-loc-badge" style={{ background: loc.bg, color: loc.color }}>
+                  <loc.Icon size={11} /> {loc.label}
+                </span>
+              ) : null;
+            })()}
           </div>
 
           {activeLog
             ? <div className="tl-elapsed">{fmtDurationHHMMSS(elapsed)}</div>
             : <div className="tl-elapsed tl-elapsed--idle">— : — : —</div>
           }
+
+          {/* Location picker — only shown when not clocked in */}
+          {!activeLog && (
+            <div className="tl-loc-cards">
+              {LOCATIONS.map(loc => (
+                <button key={loc.key}
+                  className={`tl-loc-card${pendingLocation === loc.key ? " tl-loc-card--active" : ""}`}
+                  onClick={() => { setPendingLocation(loc.key); localStorage.setItem("tl_location", loc.key); }}>
+                  <div className="tl-loc-card-icon">
+                    <loc.Icon size={20} />
+                  </div>
+                  <span className="tl-loc-card-label">{loc.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           <button
             className={`tl-btn${activeLog ? " tl-btn--out" : " tl-btn--in"}`}
@@ -444,23 +521,15 @@ export default function TimeLog({ uid, displayName }) {
           >
             {activeLog ? (
               <>
-                <span className="tl-btn-icon">
-                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                    <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.8"/>
-                    <rect x="7" y="7" width="6" height="6" rx="1.2" fill="currentColor"/>
-                  </svg>
-                </span>
+                <span className="tl-btn-icon"><IcoStop size={18} /></span>
                 Clock Out
               </>
             ) : (
               <>
-                <span className="tl-btn-icon">
-                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                    <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.8"/>
-                    <path d="M10 6v4l2.5 2.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-                  </svg>
-                </span>
+                <span className="tl-btn-icon"><IcoPlay size={18} /></span>
                 Clock In
+                <span className="tl-btn-loc-sep" />
+                {(() => { const loc = LOCATIONS.find(l => l.key === pendingLocation); return loc ? <><loc.Icon size={14} /> {loc.label}</> : null; })()}
               </>
             )}
           </button>
@@ -496,9 +565,22 @@ export default function TimeLog({ uid, displayName }) {
           <div className="tl-stat-sub">{logs.filter(l => l.clockOut).length} sessions completed</div>
         </div>
         <div className="tl-stat-card">
-          <div className="tl-stat-label">Active days</div>
-          <div className="tl-stat-value">{new Set(logs.filter(l => l.clockOut).map(l => l.date)).size}</div>
-          <div className="tl-stat-sub">Days with logged time</div>
+          <div className="tl-stat-label">By Location</div>
+          <div className="tl-stat-value" style={{ fontSize: 16, display: "flex", flexDirection: "column", gap: 4, marginTop: 2 }}>
+            {LOCATIONS.map(loc => {
+              const sec = logs.filter(l => l.clockOut && l.location === loc.key).reduce((s, l) => s + (l.duration || 0), 0)
+                        + (activeLog?.location === loc.key ? elapsed : 0);
+              return (
+                <div key={loc.key} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700 }}>
+                  <span className="tl-loc-badge" style={{ background: loc.bg, color: loc.color, fontSize: 10 }}>
+                    <loc.Icon size={10} /> {loc.label}
+                  </span>
+                  <span style={{ color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>{fmtDuration(sec)}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div className="tl-stat-sub">{new Set(logs.filter(l => l.clockOut).map(l => l.date)).size} active days</div>
         </div>
       </div>
 

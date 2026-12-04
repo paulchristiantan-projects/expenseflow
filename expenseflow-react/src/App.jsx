@@ -1,4 +1,9 @@
-﻿import { useMemo, useState, useEffect } from "react";
+﻿import { useMemo, useState, useEffect, useRef } from "react";
+import { db } from "./firebase";
+import {
+  collection, addDoc, setDoc, getDoc, updateDoc, deleteDoc,
+  doc, serverTimestamp, onSnapshot,
+} from "firebase/firestore";
 import { useStore } from "./useStore";
 import { useAuth } from "./useAuth";
 import { useSharedHouse, registerUserLookup } from "./useSharedHouse";
@@ -40,6 +45,53 @@ import {
   IconImport, IconProfile, IconLogout, IconLeaf, IconPlus, IconBudget, IconHouse, IconTravel, IconLoan, IconDebt, IconSalary, IconCreditCard, IconKuwi,
   IconNotes, IconCalendar, IconTask, IconNotebook, IconTimelog, IconDailyReport, IconFocusTools, IconSubscription,
 } from "./components/Icons";
+
+// ── Default nav preferences (all features visible) ───────────────────────────
+const DEFAULT_NAV_PREFS = {
+  budget: true, creditcards: true, loans: true, debts: true,
+  personal: true, salary: true, "shared-house": true, subscriptions: true, travel: true,
+  calendar: true, dailyreport: true, focustools: true,
+  notes: true, notebook: true, tasks: true, timelog: true,
+};
+
+// ── Default unified preferences ───────────────────────────────────────────────
+const DEFAULT_PREFS = {
+  navPrefs:    DEFAULT_NAV_PREFS,
+  compact:     false,
+  idleTimeout: 30,  // minutes; null = never sign out
+};
+
+// ── Session utilities ─────────────────────────────────────────────────────────
+const SESSION_KEY = "kwSessionId";
+
+function genSessionId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function parseUA() {
+  const ua = navigator.userAgent;
+  let browser = "Unknown Browser";
+  if (/Edg\//.test(ua))                                    browser = "Edge";
+  else if (/OPR\/|Opera/.test(ua))                         browser = "Opera";
+  else if (/CriOS/.test(ua))                               browser = "Chrome (iOS)";
+  else if (/FxiOS/.test(ua))                               browser = "Firefox (iOS)";
+  else if (/Chrome\//.test(ua) && !/Chromium/.test(ua))    browser = "Chrome";
+  else if (/Firefox\//.test(ua))                           browser = "Firefox";
+  else if (/Safari\//.test(ua) && !/Chrome/.test(ua))      browser = "Safari";
+
+  let os = "Unknown OS";
+  if      (/Windows NT/.test(ua))         os = "Windows";
+  else if (/Android/.test(ua))            os = "Android";
+  else if (/iPhone|iPad|iPod/.test(ua))   os = "iOS";
+  else if (/Mac OS X/.test(ua))           os = "macOS";
+  else if (/Linux/.test(ua))              os = "Linux";
+
+  const device = /Mobi|Android|iPhone/.test(ua) ? "Mobile"
+               : /iPad|Tablet/.test(ua)          ? "Tablet"
+               : "Desktop";
+
+  return { browser, os, device };
+}
 
 function getGreeting() {
   const h = new Date().getHours();
@@ -146,7 +198,18 @@ function KuwiSplash({ message }) {
   );
 }
 export default function App() {
-  const auth  = useAuth();
+  // ── User preferences: Firestore-backed, localStorage as fast cache ─────────
+  const [prefs, setPrefs] = useState(() => {
+    try { return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem("userPrefs") || "{}") }; }
+    catch { return { ...DEFAULT_PREFS }; }
+  });
+
+  // Derive individual prefs (with safe defaults)
+  const navPrefs    = prefs.navPrefs    || DEFAULT_NAV_PREFS;
+  const compact     = prefs.compact     ?? false;
+  const idleTimeout = prefs.idleTimeout !== undefined ? prefs.idleTimeout : 30;
+
+  const auth  = useAuth({ idleTimeoutMs: idleTimeout === null ? null : idleTimeout * 60_000 });
   const toast = useToast();
   const { user, authLoading, logout } = auth;
   const sharedHouseStore = useSharedHouse(user?.uid, user?.email);
@@ -210,6 +273,109 @@ export default function App() {
     localStorage.setItem("accent", accent);
     applyAccent(accent, theme);
   }, [accent, theme]);
+
+  // ── Firestore user preferences sync ─────────────────────────────────────
+  useEffect(() => {
+    if (!user?.uid) return;
+    return onSnapshot(doc(db, "userPreferences", user.uid), snap => {
+      if (snap.exists()) {
+        const data = snap.data();
+        const merged = { ...DEFAULT_PREFS, ...data };
+        setPrefs(merged);
+        localStorage.setItem("userPrefs", JSON.stringify(merged));
+      }
+    });
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function updatePref(updates) {
+    const updated = { ...prefs, ...updates };
+    setPrefs(updated);
+    localStorage.setItem("userPrefs", JSON.stringify(updated));
+    if (user?.uid) {
+      setDoc(doc(db, "userPreferences", user.uid), updated, { merge: true }).catch(() => {});
+    }
+  }
+
+  function updateNavPref(key, value) {
+    const updatedNav = { ...navPrefs, [key]: value };
+    updatePref({ navPrefs: updatedNav });
+    if (!value && view === key) setView("dashboard");
+  }
+  function resetNavPrefs() { updatePref({ navPrefs: DEFAULT_NAV_PREFS }); }
+
+  // ── Compact mode: apply data-compact attribute ──────────────────────────
+  useEffect(() => {
+    document.documentElement.setAttribute("data-compact", compact ? "true" : "false");
+  }, [compact]);
+
+  // ── Session tracking ─────────────────────────────────────────────────────────
+  const [currentSessionId, setCurrentSessionId] = useState(() => localStorage.getItem(SESSION_KEY) || null);
+  const logoutRef = useRef(logout);
+  useEffect(() => { logoutRef.current = logout; }, [logout]);
+
+  // On login: create or verify session document, record login history
+  useEffect(() => {
+    if (!user?.uid) return;
+    const existing = localStorage.getItem(SESSION_KEY);
+    if (existing) {
+      // Verify this session still exists (wasn't revoked)
+      getDoc(doc(db, "sessions", existing)).then(snap => {
+        if (!snap.exists()) {
+          localStorage.removeItem(SESSION_KEY);
+          setCurrentSessionId(null);
+          logoutRef.current();
+        } else {
+          updateDoc(doc(db, "sessions", existing), { lastSeen: serverTimestamp() }).catch(() => {});
+        }
+      }).catch(() => {});
+    } else {
+      // Fresh login — create session + record history
+      const { browser, os, device } = parseUA();
+      const sid = genSessionId();
+      localStorage.setItem(SESSION_KEY, sid);
+      setCurrentSessionId(sid);
+      setDoc(doc(db, "sessions", sid), {
+        uid: user.uid, sessionId: sid,
+        browser, os, device,
+        createdAt: serverTimestamp(),
+        lastSeen: serverTimestamp(),
+      }).catch(() => {});
+      addDoc(collection(db, "loginHistory"), {
+        uid: user.uid, browser, os, device,
+        createdAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Heartbeat: every 5 min — update lastSeen & check if revoked
+  useEffect(() => {
+    if (!user?.uid) return;
+    const id = setInterval(() => {
+      const sid = localStorage.getItem(SESSION_KEY);
+      if (!sid) return;
+      getDoc(doc(db, "sessions", sid)).then(snap => {
+        if (!snap.exists()) {
+          localStorage.removeItem(SESSION_KEY);
+          setCurrentSessionId(null);
+          logoutRef.current();
+        } else {
+          updateDoc(doc(db, "sessions", sid), { lastSeen: serverTimestamp() }).catch(() => {});
+        }
+      }).catch(() => {});
+    }, 5 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Wrapped logout — clean up session before signing out
+  async function handleLogout() {
+    const sid = localStorage.getItem(SESSION_KEY);
+    if (sid) {
+      try { await deleteDoc(doc(db, "sessions", sid)); } catch {}
+      localStorage.removeItem(SESSION_KEY);
+      setCurrentSessionId(null);
+    }
+    logout();
+  }
 
   // Persist current view so a refresh keeps the user in place
   useEffect(() => { localStorage.setItem("view", view); }, [view]);
@@ -321,98 +487,134 @@ export default function App() {
         <button className={view === "dashboard" ? "active" : ""} onClick={() => navTo("dashboard")}>
           <span className="nav-icon"><IconHome /></span><span>Home</span>
         </button>
-        <button className={view === "budget" ? "active" : ""} onClick={() => navTo("budget")}>
-          <span className="nav-icon"><IconBudget /></span><span>Debit / Savings</span>
-        </button>
-        <button className={view === "creditcards" ? "active" : ""} onClick={() => navTo("creditcards")}>
-          <span className="nav-icon"><IconCreditCard /></span><span>Credit Cards</span>
-          {creditCardStore.cards?.length > 0 && (
-            <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
-              {creditCardStore.cards.length}
-            </span>
-          )}
-        </button>
-        <button className={view === "loans" ? "active" : ""} onClick={() => navTo("loans")}>
-          <span className="nav-icon"><IconLoan /></span>
-          <span>Loans</span>
-          {store.loans?.length > 0 && (
-            <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
-              {store.loans.length}
-            </span>
-          )}
-        </button>
-        <button className={view === "debts" ? "active" : ""} onClick={() => navTo("debts")}>
-          <span className="nav-icon"><IconDebt /></span>
-          <span>Owed to Me</span>
-          {store.debts?.length > 0 && (
-            <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
-              {store.debts.length}
-            </span>
-          )}
-        </button>
-        <button className={view === "personal" ? "active" : ""} onClick={() => navTo("personal")}>
-          <span className="nav-icon"><IconTransactions /></span><span>Personal</span>
-        </button>
-        <button className={view === "salary" ? "active" : ""} onClick={() => navTo("salary")}>
-          <span className="nav-icon"><IconSalary /></span>
-          <span>Salary</span>
-          {store.salaries?.length > 0 && (
-            <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
-              {store.salaries.length}
-            </span>
-          )}
-        </button>
-        <button className={view === "shared-house" ? "active" : ""} onClick={() => navTo("shared-house")}>
-          <span className="nav-icon"><IconHouse /></span>
-          <span>Shared House</span>
-          {sharedHouseStore.sharedHouses.length > 0 && (
-            <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
-              {sharedHouseStore.sharedHouses.length}
-            </span>
-          )}
-        </button>
-        <button className={view === "travel" ? "active" : ""} onClick={() => navTo("travel")}>
-          <span className="nav-icon"><IconTravel /></span>
-          <span>Travel</span>
-          {travelStore.trips.length > 0 && (
-            <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
-              {travelStore.trips.length}
-            </span>
-          )}
-        </button>
-        <button className={view === "subscriptions" ? "active" : ""} onClick={() => navTo("subscriptions")}>
-          <span className="nav-icon"><IconSubscription /></span>
-          <span>Subscriptions</span>
-        </button>
-        <hr className="nav-divider" />
-        <div className="nav-section-label">Productivity</div>
-        <button className={view === "calendar"    ? "active" : ""} onClick={() => navTo("calendar")}>
-          <span className="nav-icon"><IconCalendar /></span><span>Calendar</span>
-        </button>
-        <button className={view === "dailyreport" ? "active" : ""} onClick={() => navTo("dailyreport")}>
-          <span className="nav-icon"><IconDailyReport /></span><span>Daily Report</span>
-        </button>
-        <button className={view === "focustools"  ? "active" : ""} onClick={() => navTo("focustools")}>
-          <span className="nav-icon"><IconFocusTools /></span><span>Focus Tools</span>
-        </button>
-        <button className={view === "notes"       ? "active" : ""} onClick={() => navTo("notes")}>
-          <span className="nav-icon"><IconNotes /></span><span>Notes</span>
-        </button>
-        <button className={view === "notebook"    ? "active" : ""} onClick={() => navTo("notebook")}>
-          <span className="nav-icon"><IconNotebook /></span><span>Notebook</span>
-        </button>
-        <button className={view === "tasks"       ? "active" : ""} onClick={() => navTo("tasks")}>
-          <span className="nav-icon"><IconTask /></span><span>Tasks</span>
-        </button>
-        <button className={view === "timelog"     ? "active" : ""} onClick={() => navTo("timelog")}>
-          <span className="nav-icon"><IconTimelog /></span><span>Time Log</span>
-        </button>
+        {navPrefs.budget !== false && (
+          <button className={view === "budget" ? "active" : ""} onClick={() => navTo("budget")}>
+            <span className="nav-icon"><IconBudget /></span><span>Debit / Savings</span>
+          </button>
+        )}
+        {navPrefs.creditcards !== false && (
+          <button className={view === "creditcards" ? "active" : ""} onClick={() => navTo("creditcards")}>
+            <span className="nav-icon"><IconCreditCard /></span><span>Credit Cards</span>
+            {creditCardStore.cards?.length > 0 && (
+              <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
+                {creditCardStore.cards.length}
+              </span>
+            )}
+          </button>
+        )}
+        {navPrefs.loans !== false && (
+          <button className={view === "loans" ? "active" : ""} onClick={() => navTo("loans")}>
+            <span className="nav-icon"><IconLoan /></span>
+            <span>Loans</span>
+            {store.loans?.length > 0 && (
+              <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
+                {store.loans.length}
+              </span>
+            )}
+          </button>
+        )}
+        {navPrefs.debts !== false && (
+          <button className={view === "debts" ? "active" : ""} onClick={() => navTo("debts")}>
+            <span className="nav-icon"><IconDebt /></span>
+            <span>Owed to Me</span>
+            {store.debts?.length > 0 && (
+              <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
+                {store.debts.length}
+              </span>
+            )}
+          </button>
+        )}
+        {navPrefs.personal !== false && (
+          <button className={view === "personal" ? "active" : ""} onClick={() => navTo("personal")}>
+            <span className="nav-icon"><IconTransactions /></span><span>Personal</span>
+          </button>
+        )}
+        {navPrefs.salary !== false && (
+          <button className={view === "salary" ? "active" : ""} onClick={() => navTo("salary")}>
+            <span className="nav-icon"><IconSalary /></span>
+            <span>Salary</span>
+            {store.salaries?.length > 0 && (
+              <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
+                {store.salaries.length}
+              </span>
+            )}
+          </button>
+        )}
+        {navPrefs["shared-house"] !== false && (
+          <button className={view === "shared-house" ? "active" : ""} onClick={() => navTo("shared-house")}>
+            <span className="nav-icon"><IconHouse /></span>
+            <span>Shared House</span>
+            {sharedHouseStore.sharedHouses.length > 0 && (
+              <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
+                {sharedHouseStore.sharedHouses.length}
+              </span>
+            )}
+          </button>
+        )}
+        {navPrefs.travel !== false && (
+          <button className={view === "travel" ? "active" : ""} onClick={() => navTo("travel")}>
+            <span className="nav-icon"><IconTravel /></span>
+            <span>Travel</span>
+            {travelStore.trips.length > 0 && (
+              <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
+                {travelStore.trips.length}
+              </span>
+            )}
+          </button>
+        )}
+        {navPrefs.subscriptions !== false && (
+          <button className={view === "subscriptions" ? "active" : ""} onClick={() => navTo("subscriptions")}>
+            <span className="nav-icon"><IconSubscription /></span>
+            <span>Subscriptions</span>
+          </button>
+        )}
+        {["calendar","dailyreport","focustools","notes","notebook","tasks","timelog"].some(k => navPrefs[k] !== false) && (
+          <>
+            <hr className="nav-divider" />
+            <div className="nav-section-label">Productivity</div>
+          </>
+        )}
+        {navPrefs.calendar !== false && (
+          <button className={view === "calendar" ? "active" : ""} onClick={() => navTo("calendar")}>
+            <span className="nav-icon"><IconCalendar /></span><span>Calendar</span>
+          </button>
+        )}
+        {navPrefs.dailyreport !== false && (
+          <button className={view === "dailyreport" ? "active" : ""} onClick={() => navTo("dailyreport")}>
+            <span className="nav-icon"><IconDailyReport /></span><span>Daily Report</span>
+          </button>
+        )}
+        {navPrefs.focustools !== false && (
+          <button className={view === "focustools" ? "active" : ""} onClick={() => navTo("focustools")}>
+            <span className="nav-icon"><IconFocusTools /></span><span>Focus Tools</span>
+          </button>
+        )}
+        {navPrefs.notes !== false && (
+          <button className={view === "notes" ? "active" : ""} onClick={() => navTo("notes")}>
+            <span className="nav-icon"><IconNotes /></span><span>Notes</span>
+          </button>
+        )}
+        {navPrefs.notebook !== false && (
+          <button className={view === "notebook" ? "active" : ""} onClick={() => navTo("notebook")}>
+            <span className="nav-icon"><IconNotebook /></span><span>Notebook</span>
+          </button>
+        )}
+        {navPrefs.tasks !== false && (
+          <button className={view === "tasks" ? "active" : ""} onClick={() => navTo("tasks")}>
+            <span className="nav-icon"><IconTask /></span><span>Tasks</span>
+          </button>
+        )}
+        {navPrefs.timelog !== false && (
+          <button className={view === "timelog" ? "active" : ""} onClick={() => navTo("timelog")}>
+            <span className="nav-icon"><IconTimelog /></span><span>Time Log</span>
+          </button>
+        )}
         <hr className="nav-divider" />
         <div className="nav-section-label">Account</div>
         <button className={view === "profile" ? "active" : ""} onClick={() => navTo("profile")}>
           <span className="nav-icon"><IconProfile /></span><span>Profile</span>
         </button>
-        <button className="nav-danger" onClick={logout} title={user.email || ""}>
+        <button className="nav-danger" onClick={handleLogout} title={user.email || ""}>
           <span className="nav-icon"><IconLogout /></span><span>Sign out</span>
         </button>
       </nav>
@@ -472,7 +674,7 @@ export default function App() {
 
         {error && error !== "config" && <div className="banner">Firestore error: {error}</div>}
 
-        {view === "dashboard"    && <Home tx={monthTx} others={monthOthers} house={monthHouse} grocery={monthGrocery} tuition={monthTuition} otherExpense={monthOtherExp} allTx={tx} allOthers={others} allHouse={house} allGrocery={grocery} allTuition={tuition} allOtherExpense={otherExpense} sharedTotal={sharedMonthTotal} sharedPrev={sharedPrevTotal} sharedHouseCount={sharedHouseStore.sharedHouses.length} salaries={store.salaries} month={month} wallets={wallets} cards={creditCardStore.cards} payments={creditCardStore.payments} onView={(v) => { if (["personal-dashboard","personal-summary","transactions","paste"].includes(v)) { const tabMap = {"personal-dashboard":"dashboard","personal-summary":"summary","transactions":"transactions","paste":"import"}; setPersonalTab(tabMap[v]||"dashboard"); setView("personal"); } else setView(v); }} displayName={displayName} greeting={getGreeting()} today={today} onMonthChange={setMonth} months={months} />}
+        {view === "dashboard"    && <Home tx={monthTx} others={monthOthers} house={monthHouse} grocery={monthGrocery} tuition={monthTuition} otherExpense={monthOtherExp} allTx={tx} allOthers={others} allHouse={house} allGrocery={grocery} allTuition={tuition} allOtherExpense={otherExpense} sharedTotal={sharedMonthTotal} sharedPrev={sharedPrevTotal} sharedHouseCount={sharedHouseStore.sharedHouses.length} salaries={store.salaries} month={month} wallets={wallets} cards={creditCardStore.cards} payments={creditCardStore.payments} onView={(v) => { if (["personal-dashboard","personal-summary","transactions","paste"].includes(v)) { const tabMap = {"personal-dashboard":"dashboard","personal-summary":"summary","transactions":"transactions","paste":"import"}; setPersonalTab(tabMap[v]||"dashboard"); setView("personal"); } else setView(v); }} displayName={displayName} greeting={getGreeting()} today={today} onMonthChange={setMonth} months={months} navPrefs={navPrefs} />}
         {view === "budget"       && <Budget wallets={wallets} onAdd={store.addWallet} onUpdate={store.updateWallet} onDelete={store.delWallet} />}
         {view === "loans"        && <Loans loans={store.loans} onAdd={store.addLoan} onUpdate={store.updateLoan} onDelete={store.delLoan} />}
         {view === "debts"        && <Debts debts={store.debts} onAdd={store.addDebt} onUpdate={store.updateDebt} onDelete={store.delDebt} />}
@@ -494,7 +696,7 @@ export default function App() {
           />
         )}
         {view === "year"         && <YearSummary tx={tx} others={others} />}
-        {view === "profile"      && <Profile user={user} theme={theme} onThemeChange={setTheme} accent={accent} onAccentChange={setAccent} />}
+        {view === "profile"      && <Profile user={user} theme={theme} onThemeChange={setTheme} accent={accent} onAccentChange={setAccent} prefs={prefs} onUpdatePref={updatePref} onNavPrefChange={updateNavPref} onNavPrefsReset={resetNavPrefs} currentSessionId={currentSessionId} />}
 
         {/* ── Personal ── */}
         {view === "personal" && (
@@ -557,7 +759,7 @@ export default function App() {
         {view === "notes"    && <Notes    uid={user.uid} />}
         {view === "tasks"    && <Tasks    uid={user.uid} />}
         {view === "calendar" && <CalendarPage uid={user.uid} />}
-        {view === "notebook" && <Notebook uid={user.uid} />}
+        {view === "notebook" && <Notebook uid={user.uid} userEmail={user.email} />}
         {view === "timelog"      && <TimeLog      uid={user.uid} displayName={displayName} />}
         {view === "dailyreport"  && <DailyReport   uid={user.uid} />}
         {view === "focustools"   && <FocusTools />}

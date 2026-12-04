@@ -1,6 +1,6 @@
-rules_version = '2';
+﻿rules_version = '2';
 
-// ExpenseFlow — Firestore security rules
+// ExpenseFlow - Firestore security rules
 //
 // Model:
 //  - Personal collections carry a `uid` field = the owner's auth uid.
@@ -20,7 +20,8 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ── Helpers ──────────────────────────────────────────────────────────
+    // --- Helpers ---
+
     function signedIn() {
       return request.auth != null;
     }
@@ -40,7 +41,7 @@ service cloud.firestore {
         && request.resource.data.amount <= 100000000;
     }
 
-    // Value sanity (used for credit card rewards — field name is `value`, not `amount`).
+    // Value sanity (used for credit card rewards - field name is `value`, not `amount`).
     // Rewards can legitimately be 0 (e.g. NAFFL, free-item perks).
     function validValue() {
       return request.resource.data.value is number
@@ -53,7 +54,8 @@ service cloud.firestore {
       return request.resource.data[field] == resource.data[field];
     }
 
-    // ── Personal collections (scoped by `uid`) ──────────────────────────
+    // --- Personal collections (scoped by `uid`) ---
+
     match /transactions/{id} {
       allow read, delete: if ownsExisting('uid');
       allow create: if isOwnerField('uid') && validAmount();
@@ -137,10 +139,7 @@ service cloud.firestore {
       allow update: if ownsExisting('uid') && ownerUnchanged('uid') && validAmount();
     }
 
-    // ── Credit cards (scoped by `uid`) ───────────────────────────────────
-    // creditCards holds card metadata (name, limit, expiry, soaDate, etc.).
-    // creditCardPayments holds SOA payment history linked by cardId.
-    // creditCardRewards holds rewards/perks earned, linked by cardId.
+    // --- Credit cards (scoped by `uid`) ---
 
     match /creditCards/{id} {
       allow read, delete: if ownsExisting('uid');
@@ -170,7 +169,22 @@ service cloud.firestore {
                     && validValue();
     }
 
-    // ── userLookup: a user may only write their own {uid} doc ───────────
+    // Subscriptions: recurring services tracked by the user.
+    match /subscriptions/{id} {
+      allow read, delete: if ownsExisting('uid');
+      allow create: if isOwnerField('uid')
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.name.size() <= 100
+                    && request.resource.data.amount is number
+                    && request.resource.data.amount >= 0;
+      allow update: if ownsExisting('uid')
+                    && ownerUnchanged('uid')
+                    && request.resource.data.amount is number
+                    && request.resource.data.amount >= 0;
+    }
+
+    // --- userLookup: a user may only write their own {uid} doc ---
     // Readable by any signed-in user so invite-by-email can resolve a uid.
     match /userLookup/{uid} {
       allow read: if signedIn();
@@ -180,7 +194,8 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ── Shared houses ────────────────────────────────────────────────────
+    // --- Shared houses ---
+
     function isHouseOwner(house) {
       return signedIn() && house.data.ownerUid == request.auth.uid;
     }
@@ -194,16 +209,8 @@ service cloud.firestore {
     match /sharedHouses/{houseId} {
       allow read: if isHouseMember(resource);
       allow create: if isOwnerField('ownerUid');
-      // Only the owner can change house settings/membership; ownerUid is locked.
       allow update: if isHouseOwner(resource) && ownerUnchanged('ownerUid');
       allow delete: if isHouseOwner(resource);
-    }
-
-    // Shared sub-collections: owner has full control; members read-only.
-    // ownerUid on each doc must match the caller for writes.
-    function sharedReadable() {
-      return signedIn()
-        && exists(/databases/$(database)/documents/sharedHouses/$(request.resource.data.houseId));
     }
 
     match /sharedHouseBills/{id} {
@@ -238,7 +245,8 @@ service cloud.firestore {
       allow update, delete: if ownsExisting('ownerUid');
     }
 
-    // ── Trips ────────────────────────────────────────────────────────────
+    // --- Trips ---
+
     function isTripMember(trip) {
       return signedIn()
         && (trip.data.ownerUid == request.auth.uid
@@ -259,32 +267,74 @@ service cloud.firestore {
     match /tripExpenses/{id} {
       allow read: if signedIn() && isTripMember(
         get(/databases/$(database)/documents/trips/$(resource.data.tripId)));
-      // Any trip member can log an expense; ownerUid records who created it.
       allow create: if isOwnerField('ownerUid') && validAmount() && isTripMember(
         get(/databases/$(database)/documents/trips/$(request.resource.data.tripId)));
       allow update, delete: if ownsExisting('ownerUid');
     }
 
-    // ── Productivity: Notes, Tasks, Appointments, Time Log ──────────────────
+    // User preferences: synced across devices (feature visibility, compact, idle timeout).
+    // Document ID == the user's uid.
+    match /userPreferences/{uid} {
+      allow read, write: if signedIn() && uid == request.auth.uid;
+    }
+
+    // Login history: append-only, readable by owner only.
+    match /loginHistory/{id} {
+      allow read: if ownsExisting('uid');
+      allow create: if isOwnerField('uid');
+      allow update, delete: if false;
+    }
+
+    // Sessions: owner can read, update (heartbeat), and delete (revoke).
+    match /sessions/{id} {
+      allow read: if ownsExisting('uid');
+      allow create: if isOwnerField('uid');
+      allow update: if ownsExisting('uid');
+      allow delete: if ownsExisting('uid');
+    }
+
+    // --- Productivity: Notes, Tasks, Calendar, Time Log, Daily Report ---
+
     match /notebooks/{id} {
-      allow read, delete: if ownsExisting('uid');
-      allow create: if isOwnerField('uid')
-                    && request.resource.data.name is string
-                    && request.resource.data.name.size() > 0
-                    && request.resource.data.name.size() <= 100;
+      // Owner and invited members can read.
+      allow read: if signedIn() && (
+        resource.data.uid == request.auth.uid ||
+        (resource.data.memberUids != null && request.auth.uid in resource.data.memberUids)
+      );
+      allow create: if isOwnerField('uid');
+      // Only the owner can rename, recolor, or manage members. uid is immutable.
       allow update: if ownsExisting('uid') && ownerUnchanged('uid');
+      allow delete: if ownsExisting('uid');
+    }
+
+    // Helper: true if the calling user owns or is a member of the given notebook.
+    function isNbMember(notebookId) {
+      let nb = get(/databases/$(database)/documents/notebooks/$(notebookId));
+      return nb != null && (
+        nb.data.uid == request.auth.uid ||
+        (nb.data.memberUids is list && request.auth.uid in nb.data.memberUids)
+      );
     }
 
     match /notebookPages/{id} {
-      allow read, delete: if ownsExisting('uid');
+      // Any notebook member (owner or invited) can read and update pages.
+      allow read:   if signedIn() && isNbMember(resource.data.notebookId);
+      allow update: if signedIn() && isNbMember(resource.data.notebookId);
+      // Creator sets their own uid on the page; must be a notebook member.
       allow create: if isOwnerField('uid')
                     && request.resource.data.notebookId is string
                     && request.resource.data.notebookId.size() > 0
+                    && isNbMember(request.resource.data.notebookId)
                     && request.resource.data.title.size() <= 300;
-      allow update: if ownsExisting('uid') && ownerUnchanged('uid');
+      // Only the page creator or the notebook owner can delete a page.
+      allow delete: if signedIn() && (
+        resource.data.uid == request.auth.uid ||
+        get(/databases/$(database)/documents/notebooks/$(resource.data.notebookId)).data.uid == request.auth.uid
+      );
     }
 
-    match /notes/{id} {      allow read, delete: if ownsExisting('uid');
+    match /notes/{id} {
+      allow read, delete: if ownsExisting('uid');
       allow create: if isOwnerField('uid')
                     && request.resource.data.title is string
                     && request.resource.data.title.size() > 0
@@ -315,9 +365,6 @@ service cloud.firestore {
     }
 
     // Time Log: clock-in/out sessions scoped by `uid`.
-    // Create is only allowed for an open session (clockOut == null).
-    // Update is only allowed to close the session: clockOut, duration, and note
-    // may be set, but uid / date / clockIn are immutable.
     match /timelogs/{id} {
       allow read, delete: if ownsExisting('uid');
       allow create: if isOwnerField('uid')
@@ -331,16 +378,12 @@ service cloud.firestore {
                        );
       allow update: if ownsExisting('uid')
                     && ownerUnchanged('uid')
-                    // date and clockIn must never change
                     && request.resource.data.date    == resource.data.date
                     && request.resource.data.clockIn == resource.data.clockIn
-                    // must actually be closing the session
                     && request.resource.data.clockOut != null
-                    // duration must be a non-negative number, capped at 7 days
                     && request.resource.data.duration is number
                     && request.resource.data.duration >= 0
                     && request.resource.data.duration <= 604800
-                    // note is optional but bounded
                     && (
                          !('note' in request.resource.data)
                          || (request.resource.data.note is string
@@ -348,23 +391,7 @@ service cloud.firestore {
                        );
     }
 
-    // Subscriptions: recurring services tracked by the user.
-    match /subscriptions/{id} {
-      allow read, delete: if ownsExisting('uid');
-      allow create: if isOwnerField('uid')
-                    && request.resource.data.name is string
-                    && request.resource.data.name.size() > 0
-                    && request.resource.data.name.size() <= 100
-                    && request.resource.data.amount is number
-                    && request.resource.data.amount >= 0;
-      allow update: if ownsExisting('uid')
-                    && ownerUnchanged('uid')
-                    && request.resource.data.amount is number
-                    && request.resource.data.amount >= 0;
-    }
-
     // Daily Report: one document per day per user, items stored as an array.
-    // date and uid are immutable after creation.
     match /dailyReports/{id} {
       allow read, delete: if ownsExisting('uid');
       allow create: if isOwnerField('uid')
@@ -377,7 +404,7 @@ service cloud.firestore {
                     && request.resource.data.items is list;
     }
 
-    // ── Default deny ─────────────────────────────────────────────────────
+    // --- Default deny ---
     match /{document=**} {
       allow read, write: if false;
     }

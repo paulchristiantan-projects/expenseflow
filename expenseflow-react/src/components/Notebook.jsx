@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { db } from "../firebase";
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
 import {
   collection, addDoc, updateDoc, deleteDoc,
-  doc, onSnapshot, query, where, serverTimestamp,
+  doc, onSnapshot, query, where, orderBy,
+  serverTimestamp, getDocs,
 } from "firebase/firestore";
 import { IconPlus, IconTrash, IconClose, IconEdit } from "./Icons";
 import ConfirmDialog from "./ConfirmDialog";
@@ -45,67 +46,119 @@ const TOOLBAR = [
 
 function timeAgo(ts) {
   if (!ts) return "";
-  const d  = ts.toDate ? ts.toDate() : new Date(ts);
+  const d    = ts.toDate ? ts.toDate() : new Date(ts);
   const diff = Math.floor((Date.now() - d) / 1000);
-  if (diff < 5)  return "just now";
-  if (diff < 60) return `${diff}s ago`;
+  if (diff < 5)    return "just now";
+  if (diff < 60)   return `${diff}s ago`;
   if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
   return d.toLocaleTimeString("en-US", { hour:"numeric", minute:"2-digit" });
 }
 
-// ─── Component ───────────────────────────────────────────────────────────────
-export default function Notebook({ uid }) {
-  const [notebooks, setNotebooks] = useState([]);
-  const [pages,     setPages]     = useState([]);
-  const [selNbId,   setSelNbId]   = useState(null);
-  const [selPageId, setSelPageId] = useState(null);
-  const [pageTitle, setPageTitle] = useState("");
-  const [saveStatus, setSaveStatus] = useState("saved"); // "saved"|"saving"|"unsaved"
-  const [lastSaved,  setLastSaved]  = useState(null);
-  const [nbModal,  setNbModal]   = useState(null); // {mode:"new"|"edit", nb?}
-  const [nbName,   setNbName]    = useState("");
-  const [nbColor,  setNbColor]   = useState(NB_COLORS[0]);
-  const [confirmDel, setConfirmDel] = useState(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true); // mobile toggle
+// ─── Icons (inline, to avoid prop drilling) ───────────────────────────────────
+const IcoShare = () => (
+  <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="5" cy="4.5" r="2"/><path d="M1.5 11c0-2 1.5-3.5 3.5-3.5s3.5 1.5 3.5 3.5"/>
+    <circle cx="11" cy="5" r="1.8"/><path d="M9 10.5c.3-1.3 1-2.2 2-2.5"/>
+  </svg>
+);
+const IcoLock = () => (
+  <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="5.5" width="8" height="5.5" rx="1.2"/>
+    <path d="M4 5.5V3.5a2 2 0 0 1 4 0v2"/>
+  </svg>
+);
+const IcoLeave = () => (
+  <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M5 7h7M9 4l3 3-3 3"/><path d="M5 2H3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2"/>
+  </svg>
+);
 
-  const editorRef  = useRef(null);
-  const contentRef = useRef("");
-  const saveTimer  = useRef(null);
-  const savedRange = useRef(null);  // stores selection before toolbar popover opens
+// ─── Component ────────────────────────────────────────────────────────────────
+export default function Notebook({ uid, userEmail }) {
+  // ── Notebooks (split: mine + shared with me) ──────────────────────────────
+  const [myNotebooks,     setMyNotebooks]     = useState([]);
+  const [sharedNotebooks, setSharedNotebooks] = useState([]);
+  const notebooks = useMemo(() => [
+    ...myNotebooks.map(n => ({ ...n, _mine: true  })),
+    ...sharedNotebooks.map(n => ({ ...n, _mine: false })),
+  ], [myNotebooks, sharedNotebooks]);
+
+  // ── Pages & editor ────────────────────────────────────────────────────────
+  const [pages,       setPages]       = useState([]);
+  const [selNbId,     setSelNbId]     = useState(null);
+  const [selPageId,   setSelPageId]   = useState(null);
+  const [pageTitle,   setPageTitle]   = useState("");
+  const [saveStatus,  setSaveStatus]  = useState("saved");
+  const [lastSaved,   setLastSaved]   = useState(null);
+
+  // ── Modals ────────────────────────────────────────────────────────────────
+  const [nbModal,    setNbModal]    = useState(null);  // {mode:"new"|"edit", nb?}
+  const [nbName,     setNbName]     = useState("");
+  const [nbColor,    setNbColor]    = useState(NB_COLORS[0]);
+  const [nbShared,   setNbShared]   = useState(false);
+  const [shareModal, setShareModal] = useState(null);  // { nb } | null
+  const [inviteEmail,  setInviteEmail]  = useState("");
+  const [inviteStatus, setInviteStatus] = useState(null); // { type, text }
+  const [inviteBusy,   setInviteBusy]   = useState(false);
+  const [confirmDel,   setConfirmDel]   = useState(null);
+  const [sidebarOpen,  setSidebarOpen]  = useState(true);
+
+  const editorRef    = useRef(null);
+  const contentRef   = useRef("");
+  const saveTimer    = useRef(null);
+  const savedRange   = useRef(null);
   const fileInputRef = useRef(null);
 
-  // ── Tool panel state (link / image) ──────────────────────────────────────
-  const [toolPanel,  setToolPanel]  = useState(null); // null | "link" | "image"
-  const [panelVal,   setPanelVal]   = useState("");
-  const [imageTab,   setImageTab]   = useState("url"); // "url" | "file"
-  const [uploading,  setUploading]  = useState(false);
+  // ── Tool panel state ──────────────────────────────────────────────────────
+  const [toolPanel, setToolPanel] = useState(null);
+  const [panelVal,  setPanelVal]  = useState("");
+  const [imageTab,  setImageTab]  = useState("url");
+  const [uploading, setUploading] = useState(false);
 
-  // ── Firestore listeners ──────────────────────────────────────────────────
+  // ── Firestore: my notebooks ───────────────────────────────────────────────
   useEffect(() => {
     if (!uid) return;
     const q = query(collection(db,"notebooks"), where("uid","==",uid));
     return onSnapshot(q, snap => {
-      const nbs = snap.docs
-        .map(d => ({ id:d.id, ...d.data() }))
-        .sort((a,b) => (a.createdAt?.seconds??0) - (b.createdAt?.seconds??0));
-      setNotebooks(nbs);
-      if (nbs.length && !selNbId) setSelNbId(nbs[0].id);
-    });
-  }, [uid]);
-
-  useEffect(() => {
-    if (!uid) return;
-    const q = query(collection(db,"notebookPages"), where("uid","==",uid));
-    return onSnapshot(q, snap => {
-      setPages(
-        snap.docs
-          .map(d => ({ id:d.id, ...d.data() }))
-          .sort((a,b) => (b.updatedAt?.seconds??0) - (a.updatedAt?.seconds??0))
+      setMyNotebooks(
+        snap.docs.map(d => ({ id:d.id, ...d.data() }))
+          .sort((a,b) => (a.createdAt?.seconds??0) - (b.createdAt?.seconds??0))
       );
     });
   }, [uid]);
 
-  // ── When selected page changes, load content into editor ─────────────────
+  // ── Firestore: shared with me ─────────────────────────────────────────────
+  useEffect(() => {
+    if (!uid) return;
+    const q = query(collection(db,"notebooks"), where("memberUids","array-contains",uid));
+    return onSnapshot(q, snap => {
+      setSharedNotebooks(
+        snap.docs.map(d => ({ id:d.id, ...d.data() }))
+          .sort((a,b) => (a.createdAt?.seconds??0) - (b.createdAt?.seconds??0))
+      );
+    });
+  }, [uid]);
+
+  // ── Auto-select first notebook ────────────────────────────────────────────
+  useEffect(() => {
+    if (notebooks.length > 0 && !selNbId) setSelNbId(notebooks[0].id);
+  }, [notebooks, selNbId]);
+
+  // ── Firestore: pages for selected notebook ────────────────────────────────
+  useEffect(() => {
+    if (!selNbId) { setPages([]); return; }
+    setPages([]); // clear while loading new notebook's pages
+    const q = query(
+      collection(db,"notebookPages"),
+      where("notebookId","==",selNbId),
+      orderBy("updatedAt","desc"),
+    );
+    return onSnapshot(q, snap => {
+      setPages(snap.docs.map(d => ({ id:d.id, ...d.data() })));
+    });
+  }, [selNbId]);
+
+  // ── Load content when page changes ────────────────────────────────────────
   useEffect(() => {
     const page = pages.find(p => p.id === selPageId);
     if (!page) {
@@ -120,7 +173,7 @@ export default function Notebook({ uid }) {
     setSaveStatus("saved");
     setLastSaved(page.updatedAt);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selPageId]); // only reload editor when page id changes, not on every pages update
+  }, [selPageId]);
 
   // ── Auto-save ─────────────────────────────────────────────────────────────
   const triggerSave = useCallback(() => {
@@ -131,7 +184,7 @@ export default function Notebook({ uid }) {
       setSaveStatus("saving");
       try {
         await updateDoc(doc(db,"notebookPages",selPageId), {
-          title:   pageTitle.trim() || "Untitled",
+          title: pageTitle.trim() || "Untitled",
           content: contentRef.current,
           updatedAt: serverTimestamp(),
         });
@@ -145,54 +198,44 @@ export default function Notebook({ uid }) {
     contentRef.current = editorRef.current?.innerHTML || "";
     triggerSave();
   }
+  function handleTitleChange(e) { setPageTitle(e.target.value); triggerSave(); }
 
-  function handleTitleChange(e) {
-    setPageTitle(e.target.value);
-    triggerSave();
-  }
-
-  // Save immediately before switching pages
   async function flushSave() {
     if (!selPageId || saveStatus === "saved") return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     await updateDoc(doc(db,"notebookPages",selPageId), {
-      title:   pageTitle.trim() || "Untitled",
+      title: pageTitle.trim() || "Untitled",
       content: contentRef.current,
       updatedAt: serverTimestamp(),
     });
   }
 
-  async function switchPage(pageId) {
-    await flushSave();
-    setSelPageId(pageId);
-    setSidebarOpen(false); // close sidebar on mobile
-  }
+  async function switchPage(pageId) { await flushSave(); setSelPageId(pageId); setSidebarOpen(false); }
+  async function switchNotebook(nbId) { await flushSave(); setSelNbId(nbId); setSelPageId(null); }
 
-  async function switchNotebook(nbId) {
-    await flushSave();
-    setSelNbId(nbId);
-    setSelPageId(null);
-  }
-
-  // ── CRUD: Notebooks ──────────────────────────────────────────────────────
-  function openNewNb() { setNbName(""); setNbColor(NB_COLORS[0]); setNbModal({ mode:"new" }); }
+  // ── CRUD: Notebooks ───────────────────────────────────────────────────────
+  function openNewNb()  { setNbName(""); setNbColor(NB_COLORS[0]); setNbShared(false); setNbModal({ mode:"new" }); }
   function openEditNb(nb) { setNbName(nb.name); setNbColor(nb.color || NB_COLORS[0]); setNbModal({ mode:"edit", nb }); }
 
   async function saveNb() {
     if (!nbName.trim()) return;
     if (nbModal.mode === "new") {
       const ref = await addDoc(collection(db,"notebooks"), {
-        uid, name: nbName.trim(), color: nbColor, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        uid, name: nbName.trim(), color: nbColor,
+        shared: nbShared,
+        memberUids: [], memberEmails: [],
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       });
       setSelNbId(ref.id);
     } else {
-      await updateDoc(doc(db,"notebooks",nbModal.nb.id), { name: nbName.trim(), color: nbColor, updatedAt: serverTimestamp() });
+      await updateDoc(doc(db,"notebooks",nbModal.nb.id), {
+        name: nbName.trim(), color: nbColor, updatedAt: serverTimestamp(),
+      });
     }
     setNbModal(null);
   }
 
   async function deleteNb(nb) {
-    // delete all pages first
     const nbPages = pages.filter(p => p.notebookId === nb.id);
     await Promise.all(nbPages.map(p => deleteDoc(doc(db,"notebookPages",p.id))));
     await deleteDoc(doc(db,"notebooks",nb.id));
@@ -201,11 +244,21 @@ export default function Notebook({ uid }) {
     setConfirmDel(null);
   }
 
+  async function handleLeaveNotebook(nb) {
+    await updateDoc(doc(db,"notebooks",nb.id), {
+      memberUids:   (nb.memberUids   || []).filter(u => u !== uid),
+      memberEmails: (nb.memberEmails || []).filter(e => e.toLowerCase() !== userEmail?.toLowerCase()),
+    });
+    if (selNbId === nb.id) { setSelNbId(null); setSelPageId(null); }
+  }
+
   // ── CRUD: Pages ───────────────────────────────────────────────────────────
   async function newPage() {
     if (!selNbId) return;
     const ref = await addDoc(collection(db,"notebookPages"), {
-      uid, notebookId: selNbId, title:"Untitled page", content:"",
+      uid, notebookId: selNbId,
+      title: "Untitled page", content: "",
+      creatorEmail: userEmail || null,
       createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
     });
     setSelPageId(ref.id);
@@ -218,22 +271,72 @@ export default function Notebook({ uid }) {
     setConfirmDel(null);
   }
 
-  // ── Keyboard shortcuts in editor ──────────────────────────────────────────
+  // ── Sharing ───────────────────────────────────────────────────────────────
+  function openShareModal(nb) {
+    setShareModal({ nb });
+    setInviteEmail("");
+    setInviteStatus(null);
+  }
+
+  async function toggleShared(nb, shared) {
+    await updateDoc(doc(db,"notebooks",nb.id), { shared });
+    // Reflect in shareModal if open
+    setShareModal(prev => prev ? { nb: { ...prev.nb, shared } } : prev);
+  }
+
+  async function handleInvite() {
+    const email = inviteEmail.trim().toLowerCase();
+    if (!email || !shareModal) return;
+    const nb = shareModal.nb;
+    if (email === userEmail?.toLowerCase()) {
+      setInviteStatus({ type:"error", text:"That's your own email." }); return;
+    }
+    if (nb.memberEmails?.map(e=>e.toLowerCase()).includes(email)) {
+      setInviteStatus({ type:"error", text:"Already a member." }); return;
+    }
+    setInviteBusy(true); setInviteStatus(null);
+    try {
+      const snap = await getDocs(query(collection(db,"userLookup"), where("email","==",email)));
+      if (snap.empty) {
+        setInviteStatus({ type:"error", text:"User not found — they need to sign in to Kuwi first." });
+        return;
+      }
+      const memberUid = snap.docs[0].data().uid;
+      await updateDoc(doc(db,"notebooks",nb.id), {
+        shared: true,
+        memberUids:   [...(nb.memberUids   || []), memberUid],
+        memberEmails: [...(nb.memberEmails || []), email],
+      });
+      setInviteEmail("");
+      setInviteStatus({ type:"success", text:`${email} has been added!` });
+    } catch(e) {
+      setInviteStatus({ type:"error", text: e.message });
+    } finally { setInviteBusy(false); }
+  }
+
+  async function handleRemoveMember(nb, email, memberUid) {
+    await updateDoc(doc(db,"notebooks",nb.id), {
+      memberUids:   (nb.memberUids   || []).filter(u => u !== memberUid),
+      memberEmails: (nb.memberEmails || []).filter(e => e.toLowerCase() !== email.toLowerCase()),
+    });
+  }
+
+  // ── Permission helpers ────────────────────────────────────────────────────
+  const selNb       = notebooks.find(n => n.id === selNbId);
+  const isNbOwner   = selNb?.uid === uid;
+  const canDeletePage = (page) => page.uid === uid || isNbOwner;
+
+  // ── Keyboard shortcuts ────────────────────────────────────────────────────
   function handleEditorKey(e) {
     if (e.ctrlKey || e.metaKey) {
       if (e.key==="b") { e.preventDefault(); execFmt("bold"); }
       if (e.key==="i") { e.preventDefault(); execFmt("italic"); }
       if (e.key==="u") { e.preventDefault(); execFmt("underline"); }
       if (e.key==="k") { e.preventDefault(); saveSelection(); openLinkPanel(); }
-      if (e.key==="z") { /* allow native undo */ }
     }
-    if (e.key === "Tab") {
-      e.preventDefault();
-      e.shiftKey ? execFmt("outdent") : execFmt("indent");
-    }
+    if (e.key==="Tab") { e.preventDefault(); e.shiftKey ? execFmt("outdent") : execFmt("indent"); }
   }
 
-  // ── Selection save / restore (needed for toolbar popovers) ──────────────
   function saveSelection() {
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0) savedRange.current = sel.getRangeAt(0).cloneRange();
@@ -243,10 +346,8 @@ export default function Notebook({ uid }) {
     if (savedRange.current) { sel.removeAllRanges(); sel.addRange(savedRange.current); }
   }
 
-  // ── Link helpers ──────────────────────────────────────────────────────────
   function openLinkPanel() {
     saveSelection();
-    // Pre-fill if selection is already inside a link
     const a = window.getSelection()?.anchorNode?.parentElement?.closest("a");
     setPanelVal(a?.href || "");
     setToolPanel("link");
@@ -257,7 +358,6 @@ export default function Notebook({ uid }) {
     if (!/^https?:\/\//i.test(url)) url = "https://" + url;
     restoreSelection();
     document.execCommand("createLink", false, url);
-    // Open links in new tab
     editorRef.current?.querySelectorAll("a:not([target])").forEach(a => {
       a.target = "_blank"; a.rel = "noopener noreferrer";
     });
@@ -265,16 +365,13 @@ export default function Notebook({ uid }) {
     setToolPanel(null); setPanelVal("");
   }
 
-  // ── Image helpers ─────────────────────────────────────────────────────────
   function openImagePanel() { saveSelection(); setImageTab("url"); setPanelVal(""); setToolPanel("image"); }
-
   function insertImageUrl() {
     let url = panelVal.trim();
     if (!url) return;
     if (!/^https?:\/\//i.test(url)) url = "https://" + url;
     restoreSelection();
     document.execCommand("insertImage", false, url);
-    // Style the inserted image
     setTimeout(() => {
       editorRef.current?.querySelectorAll("img:not([data-styled])").forEach(img => {
         img.style.cssText = "max-width:100%;border-radius:8px;margin:8px 0;display:block;box-shadow:0 2px 12px rgba(0,0,0,.1)";
@@ -310,7 +407,6 @@ export default function Notebook({ uid }) {
     finally { setUploading(false); if (fileInputRef.current) fileInputRef.current.value = ""; }
   }
 
-  // ── Formatting helpers ────────────────────────────────────────────────────
   function execFmt(cmd, value) {
     editorRef.current?.focus();
     document.execCommand(cmd, false, value ?? null);
@@ -328,11 +424,8 @@ export default function Notebook({ uid }) {
     if (item.special === "image") openImagePanel();
   }
 
-  // ── Derived ───────────────────────────────────────────────────────────────
-  const selNb    = notebooks.find(n => n.id === selNbId);
-  const selPage  = pages.find(p => p.id === selPageId);
-  const nbPages  = pages.filter(p => p.notebookId === selNbId)
-                        .sort((a,b) => (b.updatedAt?.seconds??0)-(a.updatedAt?.seconds??0));
+  const selPage = pages.find(p => p.id === selPageId);
+  const nbPages = pages; // already filtered by notebookId via listener
 
   function stripHtml(html) {
     return html?.replace(/<[^>]*>/g,"")?.slice(0,80) || "No content";
@@ -342,7 +435,7 @@ export default function Notebook({ uid }) {
   return (
     <div className="nb-wrap">
 
-      {/* ── Page header ── */}
+      {/* Header */}
       <div className="ws-page-header" style={{ marginBottom:16 }}>
         <div>
           <div className="ws-page-eyebrow">Productivity</div>
@@ -354,9 +447,7 @@ export default function Notebook({ uid }) {
               <line x1="2" y1="4" x2="14" y2="4"/><line x1="2" y1="8" x2="14" y2="8"/><line x1="2" y1="12" x2="14" y2="12"/>
             </svg>
           </button>
-          <button className="btn primary" onClick={openNewNb}>
-            <IconPlus size={14} /> New notebook
-          </button>
+          <button className="btn primary" onClick={openNewNb}><IconPlus size={14}/> New notebook</button>
         </div>
       </div>
 
@@ -364,22 +455,33 @@ export default function Notebook({ uid }) {
 
         {/* ── Sidebar ── */}
         <aside className={`nb-sidebar${sidebarOpen ? " nb-sidebar--open" : ""}`}>
+
+          {/* My Notebooks */}
           <div className="nb-sidebar-head">
-            <span className="nb-sidebar-label">Notebooks</span>
+            <span className="nb-sidebar-label">My Notebooks</span>
             <button className="nb-icon-btn" onClick={openNewNb} title="New notebook"><IconPlus size={14}/></button>
           </div>
 
           <div className="nb-nb-list">
-            {notebooks.length === 0 && (
-              <div className="nb-empty-hint">No notebooks yet.<br/>Click + to create one.</div>
+            {myNotebooks.length === 0 && (
+              <div className="nb-empty-hint">No notebooks yet. Click + to create one.</div>
             )}
-            {notebooks.map(nb => (
+            {myNotebooks.map(nb => (
               <div key={nb.id}
                 className={`nb-nb-item${selNbId===nb.id ? " nb-nb-item--active" : ""}`}
                 onClick={() => switchNotebook(nb.id)}>
                 <span className="nb-nb-dot" style={{ background: nb.color || NB_COLORS[0] }} />
                 <span className="nb-nb-name">{nb.name}</span>
+                {nb.shared && (nb.memberUids?.length > 0) && (
+                  <span className="nb-shared-pill" title={`${nb.memberUids.length} member${nb.memberUids.length!==1?"s":""}`}>
+                    <IcoShare /> {nb.memberUids.length}
+                  </span>
+                )}
+                {!nb.shared && <span className="nb-private-icon" title="Private"><IcoLock /></span>}
                 <div className="nb-nb-actions">
+                  <button onClick={e => { e.stopPropagation(); openShareModal(nb); }} title="Share / manage members">
+                    <IcoShare />
+                  </button>
                   <button onClick={e => { e.stopPropagation(); openEditNb(nb); }} title="Rename"><IconEdit size={12}/></button>
                   <button onClick={e => { e.stopPropagation(); setConfirmDel({ type:"notebook", item:nb }); }} title="Delete"><IconTrash size={12}/></button>
                 </div>
@@ -387,6 +489,36 @@ export default function Notebook({ uid }) {
             ))}
           </div>
 
+          {/* Shared With Me */}
+          {sharedNotebooks.length > 0 && (
+            <>
+              <div className="nb-sidebar-head" style={{ marginTop:16 }}>
+                <span className="nb-sidebar-label">Shared With Me</span>
+              </div>
+              <div className="nb-nb-list">
+                {sharedNotebooks.map(nb => (
+                  <div key={nb.id}
+                    className={`nb-nb-item${selNbId===nb.id ? " nb-nb-item--active" : ""}`}
+                    onClick={() => switchNotebook(nb.id)}>
+                    <span className="nb-nb-dot" style={{ background: nb.color || NB_COLORS[0] }} />
+                    <span className="nb-nb-name">{nb.name}</span>
+                    <span className="nb-shared-pill">
+                      <IcoShare /> {nb.memberUids?.length || 0}
+                    </span>
+                    <div className="nb-nb-actions">
+                      <button className="nb-leave-btn"
+                        onClick={e => { e.stopPropagation(); setConfirmDel({ type:"leave", item:nb }); }}
+                        title="Leave notebook">
+                        <IcoLeave />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Pages for selected notebook */}
           {selNbId && (
             <>
               <div className="nb-sidebar-head" style={{ marginTop:16 }}>
@@ -397,9 +529,7 @@ export default function Notebook({ uid }) {
               </div>
 
               <div className="nb-page-list">
-                {nbPages.length === 0 && (
-                  <div className="nb-empty-hint">No pages yet.</div>
-                )}
+                {nbPages.length === 0 && <div className="nb-empty-hint">No pages yet.</div>}
                 {nbPages.map(pg => (
                   <div key={pg.id}
                     className={`nb-page-item${selPageId===pg.id ? " nb-page-item--active" : ""}`}
@@ -407,9 +537,15 @@ export default function Notebook({ uid }) {
                     onClick={() => switchPage(pg.id)}>
                     <div className="nb-page-title">{pg.title || "Untitled"}</div>
                     <div className="nb-page-preview">{stripHtml(pg.content)}</div>
-                    <button className="nb-page-del" onClick={e => { e.stopPropagation(); setConfirmDel({ type:"page", item:pg }); }}>
-                      <IconTrash size={11}/>
-                    </button>
+                    {/* Show creator hint in shared notebooks if not mine */}
+                    {selNb && !selNb._mine && pg.creatorEmail && pg.uid !== uid && (
+                      <div className="nb-page-creator">{pg.creatorEmail.split("@")[0]}</div>
+                    )}
+                    {canDeletePage(pg) && (
+                      <button className="nb-page-del" onClick={e => { e.stopPropagation(); setConfirmDel({ type:"page", item:pg }); }}>
+                        <IconTrash size={11}/>
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -441,16 +577,21 @@ export default function Notebook({ uid }) {
                 </svg>
               </div>
               <h3 style={{ color: selNb?.color }}>{selNb?.name}</h3>
+              {selNb && !selNb._mine && (
+                <p className="nb-shared-by">Shared by {selNb.ownerEmail?.split("@")[0] || "another user"} · {selNb.memberUids?.length || 0} member{selNb.memberUids?.length !== 1 ? "s" : ""}</p>
+              )}
+              {selNb?._mine && selNb?.shared && selNb?.memberUids?.length > 0 && (
+                <p className="nb-shared-by">Shared with {selNb.memberUids.length} member{selNb.memberUids.length !== 1 ? "s" : ""}</p>
+              )}
               <p>{nbPages.length} page{nbPages.length !== 1 ? "s" : ""} in this notebook</p>
-              <button className="btn primary" style={{ background: selNb?.color, boxShadow:`0 4px 14px ${selNb?.color}44` }}
+              <button className="btn primary"
+                style={{ background: selNb?.color, boxShadow:`0 4px 14px ${selNb?.color}44` }}
                 onClick={newPage}>
                 <IconPlus size={14}/> New page
               </button>
             </div>
           ) : (
             <div className="nb-editor">
-
-              {/* Notebook accent strip */}
               <div className="nb-editor-strip" style={{ background: selNb?.color || "var(--accent)" }} />
 
               {/* Toolbar */}
@@ -473,9 +614,7 @@ export default function Notebook({ uid }) {
                       </svg>
                     </button>
                   ) : (
-                    <button key={item.id}
-                      className="nb-toolbar-btn"
-                      title={item.title}
+                    <button key={item.id} className="nb-toolbar-btn" title={item.title}
                       onMouseDown={e => { e.preventDefault(); handleToolbarBtn(item); }}>
                       <span style={{
                         fontWeight: item.id==="bold" ? 900 : item.id==="h1"||item.id==="h2"||item.id==="h3" ? 800 : 400,
@@ -489,16 +628,24 @@ export default function Notebook({ uid }) {
                   )
                 )}
                 <div style={{ flex:1 }} />
+
+                {/* Shared indicator in toolbar */}
+                {selNb?.shared && (
+                  <div className="nb-toolbar-shared-badge">
+                    <IcoShare /> {selNb._mine ? "Shared" : `by ${selNb.ownerEmail?.split("@")[0]}`}
+                  </div>
+                )}
+
                 <div className="nb-save-status">
-                  {saveStatus === "saving"  && <span className="nb-status--saving">Saving...</span>}
-                  {saveStatus === "unsaved" && <span className="nb-status--unsaved">Unsaved</span>}
-                  {saveStatus === "saved"   && lastSaved && (
+                  {saveStatus==="saving"  && <span className="nb-status--saving">Saving...</span>}
+                  {saveStatus==="unsaved" && <span className="nb-status--unsaved">Unsaved</span>}
+                  {saveStatus==="saved"   && lastSaved && (
                     <span className="nb-status--saved">Saved {timeAgo(lastSaved)}</span>
                   )}
                 </div>
               </div>
 
-              {/* ── Tool panel: link / image ── */}
+              {/* Tool panel: link */}
               {toolPanel === "link" && (
                 <div className="nb-tool-panel">
                   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -513,9 +660,9 @@ export default function Notebook({ uid }) {
                 </div>
               )}
 
+              {/* Tool panel: image */}
               {toolPanel === "image" && (
                 <div className="nb-tool-panel nb-tool-panel--image">
-                  {/* Tabs */}
                   <div className="nb-img-tabs">
                     <button className={`nb-img-tab${imageTab==="url" ? " nb-img-tab--active" : ""}`} onClick={() => setImageTab("url")}>URL</button>
                     <button className={`nb-img-tab${imageTab==="file" ? " nb-img-tab--active" : ""}`} onClick={() => setImageTab("file")}>Upload</button>
@@ -546,32 +693,24 @@ export default function Notebook({ uid }) {
 
               {/* Title */}
               <div className="nb-title-wrap">
-                <input
-                  className="nb-title"
-                  value={pageTitle}
-                  onChange={handleTitleChange}
-                  placeholder="Page title..."
-                />
+                <input className="nb-title" value={pageTitle} onChange={handleTitleChange} placeholder="Page title..." />
                 <div className="nb-meta">
                   {selNb && <span className="nb-meta-nb" style={{ color: selNb.color }}>{selNb.name}</span>}
+                  {selNb?.shared && selPage?.creatorEmail && selPage.uid !== uid && (
+                    <span className="nb-meta-creator">by {selPage.creatorEmail.split("@")[0]}</span>
+                  )}
                   {selPage?.updatedAt && (
-                    <span className="nb-meta-date">
-                      Last edited {timeAgo(selPage.updatedAt)}
-                    </span>
+                    <span className="nb-meta-date">Last edited {timeAgo(selPage.updatedAt)}</span>
                   )}
                 </div>
               </div>
 
-              {/* Content editor */}
-              <div
-                ref={editorRef}
-                className="nb-content"
-                contentEditable
+              {/* Editor */}
+              <div ref={editorRef} className="nb-content" contentEditable
                 suppressContentEditableWarning
                 onInput={handleEditorInput}
                 onKeyDown={handleEditorKey}
-                data-placeholder="Start writing..."
-              />
+                data-placeholder="Start writing..." />
             </div>
           )}
         </div>
@@ -580,12 +719,13 @@ export default function Notebook({ uid }) {
       {/* ── New / Edit notebook modal ── */}
       {nbModal && createPortal(
         <div className="modal open" onClick={() => setNbModal(null)}>
-          <div className="modalbox" style={{ maxWidth:400 }} onClick={e => e.stopPropagation()}>
+          <div className="modalbox" style={{ maxWidth:420 }} onClick={e => e.stopPropagation()}>
             <h2>{nbModal.mode==="new" ? "New notebook" : "Rename notebook"}</h2>
             <div className="formgrid" style={{ gridTemplateColumns:"1fr" }}>
               <div className="field full">
                 <label>Name</label>
                 <input autoFocus value={nbName} onChange={e => setNbName(e.target.value)}
+                  onKeyDown={e => e.key==="Enter" && saveNb()}
                   placeholder="e.g. Work, Personal, Ideas..." />
               </div>
               <div className="field full">
@@ -598,6 +738,15 @@ export default function Notebook({ uid }) {
                   ))}
                 </div>
               </div>
+              {nbModal.mode === "new" && (
+                <div className="field full">
+                  <label className="nb-toggle-label">
+                    <input type="checkbox" checked={nbShared} onChange={e => setNbShared(e.target.checked)} />
+                    <span>Shared notebook</span>
+                    <span className="nb-toggle-hint">Members can read and write pages</span>
+                  </label>
+                </div>
+              )}
             </div>
             <div className="modalactions">
               <button className="btn secondary" onClick={() => setNbModal(null)}>Cancel</button>
@@ -612,13 +761,126 @@ export default function Notebook({ uid }) {
         document.body
       )}
 
-      {/* ── Delete confirm ── */}
+      {/* ── Share / Members modal ── */}
+      {shareModal && createPortal(
+        <div className="modal open" onClick={() => setShareModal(null)}>
+          <div className="modalbox" style={{ maxWidth:460 }} onClick={e => e.stopPropagation()}>
+            {/* Header */}
+            <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:20 }}>
+              <div>
+                <h2 style={{ margin:0 }}>{shareModal.nb.name}</h2>
+                <div style={{ fontSize:12, color:"var(--muted)", marginTop:3 }}>Manage sharing & members</div>
+              </div>
+              <button style={{ background:"none", border:"none", cursor:"pointer", color:"var(--muted)", padding:4, borderRadius:8 }}
+                onClick={() => setShareModal(null)}>
+                <IconClose size={18}/>
+              </button>
+            </div>
+
+            {/* Shared toggle */}
+            <div className="nb-share-toggle-row">
+              <div>
+                <div className="nb-share-toggle-title">
+                  {shareModal.nb.shared ? "Shared notebook" : "Private notebook"}
+                </div>
+                <div className="nb-share-toggle-sub">
+                  {shareModal.nb.shared
+                    ? "Invited members can read and write pages."
+                    : "Only you can see and edit this notebook."}
+                </div>
+              </div>
+              <button
+                className={`nb-share-toggle-btn${shareModal.nb.shared ? " nb-share-toggle-btn--on" : ""}`}
+                onClick={() => toggleShared(shareModal.nb, !shareModal.nb.shared)}>
+                {shareModal.nb.shared ? "Shared" : "Private"}
+              </button>
+            </div>
+
+            {shareModal.nb.shared && (
+              <>
+                {/* Invite */}
+                <div className="nb-invite-row">
+                  <input
+                    className="nb-invite-input"
+                    value={inviteEmail}
+                    onChange={e => { setInviteEmail(e.target.value); setInviteStatus(null); }}
+                    onKeyDown={e => e.key==="Enter" && handleInvite()}
+                    placeholder="Invite by email address"
+                    type="email"
+                    autoFocus
+                  />
+                  <button className="btn primary" style={{ flexShrink:0, padding:"9px 18px" }}
+                    onClick={handleInvite} disabled={inviteBusy || !inviteEmail.trim()}>
+                    {inviteBusy ? "Adding…" : "Invite"}
+                  </button>
+                </div>
+
+                {inviteStatus && (
+                  <div className={`nb-invite-status nb-invite-status--${inviteStatus.type}`}>
+                    {inviteStatus.type === "success" ? "✓" : "✕"} {inviteStatus.text}
+                  </div>
+                )}
+
+                {/* Members list */}
+                {(shareModal.nb.memberEmails?.length > 0) ? (
+                  <div className="nb-members-list">
+                    <div className="nb-members-head">
+                      {shareModal.nb.memberEmails.length} member{shareModal.nb.memberEmails.length!==1?"s":""}
+                    </div>
+                    {shareModal.nb.memberEmails.map((email, i) => {
+                      const memberUid = shareModal.nb.memberUids?.[i];
+                      return (
+                        <div key={email} className="nb-member-row">
+                          <div className="nb-member-avatar">
+                            {email.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="nb-member-email">{email}</div>
+                          <button className="nb-member-remove"
+                            onClick={() => handleRemoveMember(shareModal.nb, email, memberUid)}
+                            title="Remove member">
+                            <IconClose size={12}/>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="nb-members-empty">
+                    No members yet — invite someone by email above.
+                  </div>
+                )}
+              </>
+            )}
+
+            <div className="modalactions">
+              <button className="btn secondary" onClick={() => setShareModal(null)}>Done</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ── Confirm dialogs ── */}
       {confirmDel && (
         <ConfirmDialog open danger
-          message={confirmDel.type==="notebook"
-            ? `Delete notebook "${confirmDel.item.name}"? All pages inside will also be deleted.`
-            : `Delete page "${confirmDel.item.title}"? This cannot be undone.`}
-          onConfirm={() => confirmDel.type==="notebook" ? deleteNb(confirmDel.item) : deletePage(confirmDel.item)}
+          title={
+            confirmDel.type === "leave"    ? `Leave "${confirmDel.item.name}"?` :
+            confirmDel.type === "notebook" ? `Delete "${confirmDel.item.name}"?` :
+            `Delete "${confirmDel.item.title}"?`
+          }
+          message={
+            confirmDel.type === "leave"
+              ? "You'll lose access to this notebook and its pages. The owner can re-invite you."
+              : confirmDel.type === "notebook"
+              ? "All pages inside will also be deleted. This cannot be undone."
+              : "This cannot be undone."
+          }
+          confirmLabel={confirmDel.type === "leave" ? "Leave" : "Delete"}
+          onConfirm={() => {
+            if (confirmDel.type === "notebook") deleteNb(confirmDel.item);
+            else if (confirmDel.type === "page") deletePage(confirmDel.item);
+            else if (confirmDel.type === "leave") { handleLeaveNotebook(confirmDel.item); setConfirmDel(null); }
+          }}
           onCancel={() => setConfirmDel(null)}
         />
       )}

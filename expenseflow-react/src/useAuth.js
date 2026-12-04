@@ -13,10 +13,11 @@ import {
 import { auth, googleProvider, isFirebaseConfigured } from "./firebase";
 
 // Auto sign-out after this much inactivity (financial data hygiene).
-const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
+// Pass null to disable. Default 30 min.
+const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const ACTIVITY_EVENTS = ["mousedown", "keydown", "touchstart", "scroll"];
 
-export function useAuth() {
+export function useAuth({ idleTimeoutMs = DEFAULT_IDLE_MS } = {}) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const idleTimer = useRef(null);
@@ -28,23 +29,20 @@ export function useAuth() {
       setAuthLoading(false);
       return;
     }
-    // Persist the session in local storage (survives reloads, not shared across
-    // browsers). This is explicit rather than relying on the SDK default.
     setPersistence(auth, browserLocalPersistence).catch(() => {});
-
     return onAuthStateChanged(auth, (u) => {
       setUser(u);
       setAuthLoading(false);
     });
   }, []);
 
-  // ── Idle auto-logout ───────────────────────────────────────────────────────
+  // ── Idle auto-logout (configurable) ───────────────────────────────────────
   useEffect(() => {
-    if (!isFirebaseConfigured || !user) return;
+    if (!isFirebaseConfigured || !user || idleTimeoutMs === null) return;
 
     function resetTimer() {
       if (idleTimer.current) clearTimeout(idleTimer.current);
-      idleTimer.current = setTimeout(() => { signOut(auth); }, IDLE_TIMEOUT_MS);
+      idleTimer.current = setTimeout(() => { signOut(auth); }, idleTimeoutMs);
     }
     ACTIVITY_EVENTS.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
     resetTimer();
@@ -53,7 +51,7 @@ export function useAuth() {
       ACTIVITY_EVENTS.forEach((ev) => window.removeEventListener(ev, resetTimer));
       if (idleTimer.current) clearTimeout(idleTimer.current);
     };
-  }, [user]);
+  }, [user, idleTimeoutMs]);
 
   const loginGoogle = () => signInWithPopup(auth, googleProvider);
   const loginEmail = (email, password) =>
