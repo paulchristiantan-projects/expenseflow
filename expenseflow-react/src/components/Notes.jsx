@@ -76,7 +76,7 @@ export default function Notes({ uid }) {
     <div>
       <div className="ws-page-header">
         <div>
-          <div className="ws-page-eyebrow">Workspace</div>
+          <div className="ws-page-eyebrow">Productivity</div>
           <h1 className="ws-page-title">Notes</h1>
         </div>
         <button className="btn primary" onClick={openNew}>

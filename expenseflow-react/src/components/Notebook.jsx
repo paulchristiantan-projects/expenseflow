@@ -345,7 +345,7 @@ export default function Notebook({ uid }) {
       {/* ── Page header ── */}
       <div className="ws-page-header" style={{ marginBottom:16 }}>
         <div>
-          <div className="ws-page-eyebrow">Workspace</div>
+          <div className="ws-page-eyebrow">Productivity</div>
           <h1 className="ws-page-title">Notebooks</h1>
         </div>
         <div style={{ display:"flex", gap:8 }}>

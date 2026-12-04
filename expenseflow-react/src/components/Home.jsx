@@ -4,6 +4,7 @@ import {
   IconChevronRight, IconBudget, IconHouse, IconTransactions,
   IconTravel, IconLoan, IconDebt, IconSalary, IconCreditCard,
   IconNotes, IconCalendar, IconTask, IconNotebook,
+  IconTimelog, IconDailyReport, IconFocusTools, IconSubscription,
 } from "./Icons";
 
 // ─── Live clock ───────────────────────────────────────────────────────────────
@@ -278,29 +279,32 @@ export default function Home({
         </div>
       )}
 
-      {/* ── Quick access ── */}
+      {/* ── Quick Access ── */}
       <div>
         <SectionDivider label="Quick Access" />
-        <div className="home-quick-grid">
-          <QuickTile icon={<IconTransactions size={18}/>} title="Personal"        sub="Expenses & transactions"   accent="#4a5adf"  onClick={() => onView("personal")}      />
-          <QuickTile icon={<IconHouse size={18}/>}        title="Shared House"    sub="Bills & shared costs"       accent="#0e7cc4"  onClick={() => onView("shared-house")} />
-          <QuickTile icon={<IconSalary size={18}/>}       title="Salary"          sub="Income & progression"       accent="#0f9d6e"  onClick={() => onView("salary")}       />
-          <QuickTile icon={<IconCreditCard size={18}/>}   title="Credit Cards"    sub="SOA payments & rewards"     accent="#be123c"  onClick={() => onView("creditcards")}  />
-          <QuickTile icon={<IconBudget size={18}/>}       title="Debit / Savings" sub="Account balances"           accent="#0d9488"  onClick={() => onView("budget")}       />
-          <QuickTile icon={<IconLoan size={18}/>}         title="Loans"           sub="Installments & payoff"      accent="#d97706"  onClick={() => onView("loans")}        />
-          <QuickTile icon={<IconDebt size={18}/>}         title="Owed to Me"      sub="Track debts & repayments"   accent="#7c3aed"  onClick={() => onView("debts")}        />
-          <QuickTile icon={<IconTravel size={18}/>}       title="Travel"          sub="Trips & group expenses"     accent="#e11d63"  onClick={() => onView("travel")}       />
-        </div>
-      </div>
 
-      {/* ── Workspace quick access ── */}
-      <div>
-        <SectionDivider label="Workspace" />
+        <div className="home-sub-label">Finance</div>
+        <div className="home-quick-grid" style={{ marginBottom: 24 }}>
+          <QuickTile icon={<IconTransactions size={18}/>} title="Personal"        sub="Expenses & transactions"        accent="#4a5adf"  onClick={() => onView("personal")}       />
+          <QuickTile icon={<IconHouse size={18}/>}        title="Shared House"    sub="Bills & shared costs"            accent="#0e7cc4"  onClick={() => onView("shared-house")}  />
+          <QuickTile icon={<IconSalary size={18}/>}       title="Salary"          sub="Income & progression"            accent="#0f9d6e"  onClick={() => onView("salary")}        />
+          <QuickTile icon={<IconCreditCard size={18}/>}   title="Credit Cards"    sub="SOA payments & rewards"          accent="#be123c"  onClick={() => onView("creditcards")}   />
+          <QuickTile icon={<IconBudget size={18}/>}       title="Debit / Savings" sub="Account balances"                accent="#0d9488"  onClick={() => onView("budget")}        />
+          <QuickTile icon={<IconLoan size={18}/>}         title="Loans"           sub="Installments & payoff"           accent="#d97706"  onClick={() => onView("loans")}         />
+          <QuickTile icon={<IconDebt size={18}/>}         title="Owed to Me"      sub="Track debts & repayments"        accent="#7c3aed"  onClick={() => onView("debts")}         />
+          <QuickTile icon={<IconSubscription size={18}/>} title="Subscriptions"   sub="Recurring services & billing"    accent="#6366f1"  onClick={() => onView("subscriptions")} />
+          <QuickTile icon={<IconTravel size={18}/>}       title="Travel"          sub="Trips & group expenses"          accent="#e11d63"  onClick={() => onView("travel")}        />
+        </div>
+
+        <div className="home-sub-label">Productivity</div>
         <div className="home-quick-grid">
-          <QuickTile icon={<IconCalendar size={18}/>} title="Calendar" sub="Events, birthdays & reminders" accent="#0288D1" onClick={() => onView("calendar")} />
-          <QuickTile icon={<IconNotes size={18}/>}    title="Notes"    sub="Write & organise your thoughts" accent="#7B1FA2" onClick={() => onView("notes")}    />
-          <QuickTile icon={<IconNotebook size={18}/>} title="Notebook" sub="Rich text, multiple notebooks"  accent="#10B981" onClick={() => onView("notebook")} />
-          <QuickTile icon={<IconTask size={18}/>}     title="Tasks"    sub="Sticky notes & to-dos"          accent="#F57C00" onClick={() => onView("tasks")}    />
+          <QuickTile icon={<IconCalendar    size={18}/>} title="Calendar"     sub="All-in-one schedule & event planner"      accent="#0288D1" onClick={() => onView("calendar")}    />
+          <QuickTile icon={<IconDailyReport size={18}/>} title="Daily Report" sub="Journal your work, tasks & hours daily"   accent="#00897B" onClick={() => onView("dailyreport")} />
+          <QuickTile icon={<IconFocusTools  size={18}/>} title="Focus Tools"  sub="Stopwatch, Pomodoro & countdown timer"    accent="#6366f1" onClick={() => onView("focustools")}  />
+          <QuickTile icon={<IconNotes       size={18}/>} title="Notes"        sub="Quick capture for ideas & reminders"      accent="#7B1FA2" onClick={() => onView("notes")}       />
+          <QuickTile icon={<IconNotebook    size={18}/>} title="Notebook"     sub="Rich text editor with multiple notebooks" accent="#10B981" onClick={() => onView("notebook")}    />
+          <QuickTile icon={<IconTask        size={18}/>} title="Tasks"        sub="Visual sticky-note to-do board"           accent="#F57C00" onClick={() => onView("tasks")}       />
+          <QuickTile icon={<IconTimelog     size={18}/>} title="Time Log"     sub="Badge-style clock in & out tracker"       accent="#e11d48" onClick={() => onView("timelog")}     />
         </div>
       </div>
 

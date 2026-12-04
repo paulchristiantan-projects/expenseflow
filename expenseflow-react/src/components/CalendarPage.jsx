@@ -621,7 +621,7 @@ export default function CalendarPage({ uid }) {
       {/* Top bar: title + unified toolbar (month nav | dropdown | add event) */}
       <div className="ws-cal-topbar">
         <div>
-          <div className="ws-page-eyebrow">Workspace</div>
+          <div className="ws-page-eyebrow">Productivity</div>
           <h1 className="ws-page-title">Calendar</h1>
         </div>
       </div>

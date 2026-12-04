@@ -81,7 +81,7 @@ export default function Tasks({ uid }) {
     <div>
       <div className="ws-page-header">
         <div>
-          <div className="ws-page-eyebrow">Workspace</div>
+          <div className="ws-page-eyebrow">Productivity</div>
           <h1 className="ws-page-title">Tasks</h1>
         </div>
         <button className="btn primary" onClick={openNew}>

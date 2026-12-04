@@ -265,7 +265,7 @@ service cloud.firestore {
       allow update, delete: if ownsExisting('ownerUid');
     }
 
-    // ── Workspace: Notes, Tasks, Appointments ────────────────────────────────
+    // ── Productivity: Notes, Tasks, Appointments, Time Log ──────────────────
     match /notebooks/{id} {
       allow read, delete: if ownsExisting('uid');
       allow create: if isOwnerField('uid')
@@ -312,6 +312,69 @@ service cloud.firestore {
                     && request.resource.data.title.size() > 0
                     && request.resource.data.title.size() <= 200;
       allow update: if ownsExisting('uid') && ownerUnchanged('uid');
+    }
+
+    // Time Log: clock-in/out sessions scoped by `uid`.
+    // Create is only allowed for an open session (clockOut == null).
+    // Update is only allowed to close the session: clockOut, duration, and note
+    // may be set, but uid / date / clockIn are immutable.
+    match /timelogs/{id} {
+      allow read, delete: if ownsExisting('uid');
+      allow create: if isOwnerField('uid')
+                    && request.resource.data.date is string
+                    && request.resource.data.date.size() == 10
+                    && request.resource.data.clockOut == null
+                    && request.resource.data.duration == null
+                    && (
+                         !('note' in request.resource.data)
+                         || request.resource.data.note is string
+                       );
+      allow update: if ownsExisting('uid')
+                    && ownerUnchanged('uid')
+                    // date and clockIn must never change
+                    && request.resource.data.date    == resource.data.date
+                    && request.resource.data.clockIn == resource.data.clockIn
+                    // must actually be closing the session
+                    && request.resource.data.clockOut != null
+                    // duration must be a non-negative number, capped at 7 days
+                    && request.resource.data.duration is number
+                    && request.resource.data.duration >= 0
+                    && request.resource.data.duration <= 604800
+                    // note is optional but bounded
+                    && (
+                         !('note' in request.resource.data)
+                         || (request.resource.data.note is string
+                             && request.resource.data.note.size() <= 500)
+                       );
+    }
+
+    // Subscriptions: recurring services tracked by the user.
+    match /subscriptions/{id} {
+      allow read, delete: if ownsExisting('uid');
+      allow create: if isOwnerField('uid')
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.name.size() <= 100
+                    && request.resource.data.amount is number
+                    && request.resource.data.amount >= 0;
+      allow update: if ownsExisting('uid')
+                    && ownerUnchanged('uid')
+                    && request.resource.data.amount is number
+                    && request.resource.data.amount >= 0;
+    }
+
+    // Daily Report: one document per day per user, items stored as an array.
+    // date and uid are immutable after creation.
+    match /dailyReports/{id} {
+      allow read, delete: if ownsExisting('uid');
+      allow create: if isOwnerField('uid')
+                    && request.resource.data.date is string
+                    && request.resource.data.date.size() == 10
+                    && request.resource.data.items is list;
+      allow update: if ownsExisting('uid')
+                    && ownerUnchanged('uid')
+                    && request.resource.data.date == resource.data.date
+                    && request.resource.data.items is list;
     }
 
     // ── Default deny ─────────────────────────────────────────────────────

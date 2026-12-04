@@ -324,6 +324,48 @@ export function IconTask({ size = 18 }) {
   );
 }
 
+export function IconSubscription({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M9 2a7 7 0 1 1-4.95 2.05"/>
+      <path d="M4 1v4h4"/>
+      <path d="M9 6.5V9l2 2"/>
+    </svg>
+  );
+}
+
+export function IconTimelog({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="9" cy="9" r="7"/>
+      <path d="M9 5v4l2.5 2.5"/>
+      <circle cx="9" cy="9" r=".8" fill="currentColor" stroke="none"/>
+    </svg>
+  );
+}
+
+export function IconDailyReport({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="12" height="13" rx="1.5"/>
+      <path d="M6 1.5h6v3a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V1.5z"/>
+      <path d="M6 9h6M6 12h4"/>
+      <circle cx="13.5" cy="13.5" r="2.5"/>
+      <path d="M13.5 12.5v1.2l.8.8"/>
+    </svg>
+  );
+}
+
+export function IconFocusTools({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="9" cy="9" r="3"/>
+      <circle cx="9" cy="9" r="7"/>
+      <path d="M9 1v1.5M9 15.5V17M1 9h1.5M15.5 9H17"/>
+    </svg>
+  );
+}
+
 // ─── Kuwi owl mascot icon ─────────────────────────────────────────────────────
 export function IconKuwi({ size = 24 }) {
   return (

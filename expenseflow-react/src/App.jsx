@@ -29,12 +29,16 @@ import Notes        from "./components/Notes";
 import Tasks        from "./components/Tasks";
 import CalendarPage from "./components/CalendarPage";
 import Notebook     from "./components/Notebook";
+import TimeLog      from "./components/TimeLog";
+import DailyReport  from "./components/DailyReport";
+import FocusTools   from "./components/FocusTools";
+import Subscriptions from "./components/Subscriptions";
 import { applyAccent, DEFAULT_ACCENT, ACCENTS } from "./accents";
 import MonthPicker from "./components/MonthPicker";
 import {
   IconHome, IconTransactions, IconYear,
   IconImport, IconProfile, IconLogout, IconLeaf, IconPlus, IconBudget, IconHouse, IconTravel, IconLoan, IconDebt, IconSalary, IconCreditCard, IconKuwi,
-  IconNotes, IconCalendar, IconTask, IconNotebook,
+  IconNotes, IconCalendar, IconTask, IconNotebook, IconTimelog, IconDailyReport, IconFocusTools, IconSubscription,
 } from "./components/Icons";
 
 function getGreeting() {
@@ -132,7 +136,7 @@ function KuwiSplash({ message }) {
         </svg>
 
         <div className="kuwi-outlined-title">Ku<span>wi</span></div>
-        <div className="kuwi-outlined-tagline">Your partner in tracking savings and expenses</div>
+        <div className="kuwi-outlined-tagline">Your finances and focus, all in one place.</div>
         <div className="kuwi-outlined-loader">
           <span className="kuwi-outlined-spinner" />
           {message}
@@ -175,7 +179,7 @@ export default function App() {
   const { tx, others, house, grocery, tuition, otherExpense, wallets, customCats, loading, error } = store;
   const categoryList = useMemo(() => mergedCategories(customCats), [customCats]);
 
-  const VALID_VIEWS = ["dashboard", "budget", "creditcards", "loans", "debts", "salary", "personal", "shared-house", "travel", "profile", "year", "notes", "tasks", "calendar", "notebook"];
+  const VALID_VIEWS = ["dashboard", "budget", "creditcards", "loans", "debts", "salary", "personal", "shared-house", "travel", "subscriptions", "profile", "year", "notes", "tasks", "calendar", "notebook", "timelog", "dailyreport", "focustools"];
   const [view,      setView]      = useState(() => {
     const saved = localStorage.getItem("view");
     return VALID_VIEWS.includes(saved) ? saved : "dashboard";
@@ -300,7 +304,7 @@ export default function App() {
 
   const hideTopBar = view === "profile" || view === "budget" || view === "dashboard"
     || view === "personal" || view === "shared-house" || view === "travel" || view === "loans" || view === "debts" || view === "salary" || view === "creditcards"
-    || view === "notes" || view === "tasks" || view === "calendar" || view === "notebook";
+    || view === "notes" || view === "tasks" || view === "calendar" || view === "notebook" || view === "timelog" || view === "dailyreport" || view === "focustools" || view === "subscriptions";
 
   const personalViews = ["personal"];
 
@@ -376,19 +380,32 @@ export default function App() {
             </span>
           )}
         </button>
+        <button className={view === "subscriptions" ? "active" : ""} onClick={() => navTo("subscriptions")}>
+          <span className="nav-icon"><IconSubscription /></span>
+          <span>Subscriptions</span>
+        </button>
         <hr className="nav-divider" />
-        <div className="nav-section-label">Workspace</div>
-        <button className={view === "calendar" ? "active" : ""} onClick={() => navTo("calendar")}>
+        <div className="nav-section-label">Productivity</div>
+        <button className={view === "calendar"    ? "active" : ""} onClick={() => navTo("calendar")}>
           <span className="nav-icon"><IconCalendar /></span><span>Calendar</span>
         </button>
-        <button className={view === "notes"    ? "active" : ""} onClick={() => navTo("notes")}>
+        <button className={view === "dailyreport" ? "active" : ""} onClick={() => navTo("dailyreport")}>
+          <span className="nav-icon"><IconDailyReport /></span><span>Daily Report</span>
+        </button>
+        <button className={view === "focustools"  ? "active" : ""} onClick={() => navTo("focustools")}>
+          <span className="nav-icon"><IconFocusTools /></span><span>Focus Tools</span>
+        </button>
+        <button className={view === "notes"       ? "active" : ""} onClick={() => navTo("notes")}>
           <span className="nav-icon"><IconNotes /></span><span>Notes</span>
         </button>
-        <button className={view === "notebook" ? "active" : ""} onClick={() => navTo("notebook")}>
+        <button className={view === "notebook"    ? "active" : ""} onClick={() => navTo("notebook")}>
           <span className="nav-icon"><IconNotebook /></span><span>Notebook</span>
         </button>
-        <button className={view === "tasks"    ? "active" : ""} onClick={() => navTo("tasks")}>
+        <button className={view === "tasks"       ? "active" : ""} onClick={() => navTo("tasks")}>
           <span className="nav-icon"><IconTask /></span><span>Tasks</span>
+        </button>
+        <button className={view === "timelog"     ? "active" : ""} onClick={() => navTo("timelog")}>
+          <span className="nav-icon"><IconTimelog /></span><span>Time Log</span>
         </button>
         <hr className="nav-divider" />
         <div className="nav-section-label">Account</div>
@@ -541,6 +558,10 @@ export default function App() {
         {view === "tasks"    && <Tasks    uid={user.uid} />}
         {view === "calendar" && <CalendarPage uid={user.uid} />}
         {view === "notebook" && <Notebook uid={user.uid} />}
+        {view === "timelog"      && <TimeLog      uid={user.uid} displayName={displayName} />}
+        {view === "dailyreport"  && <DailyReport   uid={user.uid} />}
+        {view === "focustools"   && <FocusTools />}
+        {view === "subscriptions" && <Subscriptions uid={user.uid} />}
       </main>
 
       <AddModal
