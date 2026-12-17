@@ -415,7 +415,7 @@ function CategoryList({ appts, category, onEdit, onDelete }) {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export default function CalendarPage({ uid }) {
+export default function CalendarPage({ uid, userEmail, sharedCalendarStore }) {
   const now = useMemo(() => new Date(), []);
   const [year, setYear]         = useState(now.getFullYear());
   const [month, setMonth]       = useState(now.getMonth());
@@ -429,6 +429,28 @@ export default function CalendarPage({ uid }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [phHolidays, setPhHolidays]     = useState({});  // date -> [{name,localName}]
   const dropdownRef = useRef(null);
+
+  // ── Shared calendar mode ──────────────────────────────────────────────────
+  const [calMode,          setCalMode]          = useState("personal"); // "personal" | "shared"
+  const [sharedManageOpen, setSharedManageOpen] = useState(false);
+  const [newCalName,       setNewCalName]        = useState("");
+  const [newCalColor,      setNewCalColor]       = useState("#1565C0");
+  const [newCalOpen,       setNewCalOpen]        = useState(false);
+  const [newCalBusy,       setNewCalBusy]        = useState(false);
+  const [inviteEmail,      setInviteEmail]       = useState("");
+  const [inviteBusy,       setInviteBusy]        = useState(false);
+  const [manageTab,        setManageTab]         = useState("members");
+  const [renameVal,        setRenameVal]         = useState("");
+  const [confirmDelCal,    setConfirmDelCal]     = useState(false);
+
+  // Safe fallback if sharedCalendarStore not provided yet
+  const sc = sharedCalendarStore || {
+    sharedCalendars: [], selectedCalendarId: null, setSelectedCalendarId: () => {},
+    selectedCalendar: null, isOwner: false, events: [], loading: false,
+    createCalendar: async () => {}, inviteMember: async () => {}, removeMember: async () => {},
+    leaveCalendar: async () => {}, deleteCalendar: async () => {}, renameCalendar: async () => {},
+    updateCalendarColor: async () => {}, addEvent: async () => {}, updateEvent: async () => {}, deleteEvent: async () => {},
+  };
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -468,6 +490,13 @@ export default function CalendarPage({ uid }) {
     startOffset: new Date(year, month, 1).getDay(),
   }), [year, month]);
 
+  // Auto-select the first shared calendar when switching to Shared mode
+  useEffect(() => {
+    if (calMode === "shared" && sc.sharedCalendars.length > 0 && !sc.selectedCalendarId) {
+      sc.setSelectedCalendarId(sc.sharedCalendars[0].id);
+    }
+  }, [calMode, sc.sharedCalendars.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function prevMonth() {
     if (month === 0) { setMonth(11); setYear(y => y - 1); } else setMonth(m => m - 1);
   }
@@ -493,35 +522,70 @@ export default function CalendarPage({ uid }) {
 
   async function save() {
     if (!form.title.trim()) return;
+    if (calMode === "shared" && sharedCalendarStore && !sc.selectedCalendarId) return;
     setBusy(true);
     const def = catOf(form.category);
     const recurrence = def.autoRecurrence ?? form.recurrence ?? "none";
+    const payload = {
+      title:     form.title.trim(),
+      date:      form.date,
+      endDate:   (form.endDate && form.endDate > form.date) ? form.endDate : null,
+      time:      form.time || null,
+      note:      form.note.trim() || null,
+      category:  form.category,
+      recurrence,
+      leaveType: form.category === "leave" ? form.leaveType : null,
+    };
     try {
-      if (modal.mode === "new") {
-        await addDoc(collection(db, "appointments"), {
-          uid, title: form.title.trim(), date: form.date,
-          endDate: (form.endDate && form.endDate > form.date) ? form.endDate : null,
-          time: form.time || null,
-          note: form.note.trim() || null, category: form.category, recurrence,
-          leaveType: form.category === "leave" ? form.leaveType : null,
-          createdAt: serverTimestamp(),
-        });
+      if (calMode === "shared" && sharedCalendarStore) {
+        if (modal.mode === "new") {
+          await sharedCalendarStore.addEvent(payload);
+        } else {
+          await sharedCalendarStore.updateEvent(modal.appt.id, payload);
+        }
       } else {
-        await updateDoc(doc(db, "appointments", modal.appt.id), {
-          title: form.title.trim(), date: form.date,
-          endDate: (form.endDate && form.endDate > form.date) ? form.endDate : null,
-          time: form.time || null,
-          note: form.note.trim() || null, category: form.category, recurrence,
-          leaveType: form.category === "leave" ? form.leaveType : null,
-        });
+        if (modal.mode === "new") {
+          await addDoc(collection(db, "appointments"), { uid, ...payload, createdAt: serverTimestamp() });
+        } else {
+          await updateDoc(doc(db, "appointments", modal.appt.id), payload);
+        }
       }
       setModal(null);
     } finally { setBusy(false); }
   }
 
-  const todayStr      = isoToday();
+  async function handleCreateCal() {
+    if (!newCalName.trim()) return;
+    setNewCalBusy(true);
+    try {
+      await sc.createCalendar(newCalName.trim(), newCalColor);
+      setNewCalOpen(false);
+    } catch (e) {
+      alert(e.message);
+    } finally { setNewCalBusy(false); }
+  }
+
+  async function handleInvite() {
+    if (!inviteEmail.trim()) return;
+    setInviteBusy(true);
+    try {
+      await sc.inviteMember(sc.selectedCalendarId, inviteEmail.trim());
+      setInviteEmail("");
+    } catch (e) {
+      alert(e.message);
+    } finally { setInviteBusy(false); }
+  }
+
+  const todayStr = isoToday();
+
+  // ── Active appointments: personal or shared based on tab ─────────────────
+  const activeAppts = useMemo(
+    () => calMode === "shared" ? (sharedCalendarStore?.events || []) : appts,
+    [calMode, sharedCalendarStore?.events, appts],  // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
   const filteredAppts = catFilter === "all" || catFilter === "holiday"
-    ? appts : appts.filter(a => (a.category || "appointment") === catFilter);
+    ? activeAppts : activeAppts.filter(a => (a.category || "appointment") === catFilter);
 
   // ── Build week rows (including padding from prev/next month) ──────────────
   const weeks = useMemo(() => {
@@ -599,17 +663,17 @@ export default function CalendarPage({ uid }) {
     const rows = [];
     for (let i = 0; i < 30; i++) {
       const ds = new Date(Date.now() + i * 86400000).toISOString().slice(0, 10);
-      appts.forEach(a => { if (occursOnDate(a, ds)) rows.push({ ...a, _ds: ds }); });
+      activeAppts.forEach(a => { if (occursOnDate(a, ds)) rows.push({ ...a, _ds: ds }); });
     }
     return rows.sort((a, b) => a._ds.localeCompare(b._ds) || (a.time || "").localeCompare(b.time || ""));
-  }, [appts]);
+  }, [activeAppts]);
 
   const catCounts = useMemo(() => {
     const c = {};
-    appts.forEach(a => { const k = a.category || "appointment"; c[k] = (c[k] || 0) + 1; });
+    activeAppts.forEach(a => { const k = a.category || "appointment"; c[k] = (c[k] || 0) + 1; });
     c.holiday = Object.values(phHolidays).reduce((s, arr) => s + arr.length, 0);
     return c;
-  }, [appts, phHolidays]);
+  }, [activeAppts, phHolidays]);
 
   const activeCatDef = catOf(form.category);
   const selectedFilter = catFilter === "all" ? null : ALL_FILTERS.find(f => f.key === catFilter);
@@ -627,6 +691,84 @@ export default function CalendarPage({ uid }) {
           <h1 className="ws-page-title">Calendar</h1>
         </div>
       </div>
+
+      {/* Tab switcher: My Calendar | Shared */}
+      {sharedCalendarStore && (
+        <div className="ws-cal-tabs">
+          <button
+            className={`ws-cal-tab${calMode === "personal" ? " ws-cal-tab--active" : ""}`}
+            onClick={() => setCalMode("personal")}>
+            <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <circle cx="9" cy="6" r="3"/><path d="M2 17c0-3.87 3.13-7 7-7s7 3.13 7 7"/>
+            </svg>
+            My Calendar
+          </button>
+          <button
+            className={`ws-cal-tab${calMode === "shared" ? " ws-cal-tab--active" : ""}`}
+            onClick={() => setCalMode("shared")}>
+            <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <circle cx="5.5" cy="7" r="2.5"/><circle cx="12.5" cy="7" r="2.5"/><path d="M1 16c0-2.76 2.24-5 5-5h6c2.76 0 5 2.24 5 5"/>
+            </svg>
+            Shared
+            {sc.sharedCalendars.length > 0 && (
+              <span className="ws-cal-tab-count">{sc.sharedCalendars.length}</span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* Shared calendar selector row */}
+      {calMode === "shared" && sharedCalendarStore && sc.sharedCalendars.length > 0 && (
+        <div className="ws-cal-shared-row">
+          {sc.sharedCalendars.map(cal => (
+            <button key={cal.id}
+              className={`ws-cal-cal-pill${sc.selectedCalendarId === cal.id ? " ws-cal-cal-pill--active" : ""}`}
+              style={{ "--cal-color": cal.color || "#1565C0" }}
+              onClick={() => sc.setSelectedCalendarId(cal.id)}>
+              <span className="ws-cal-cal-dot" style={{ background: cal.color || "#1565C0" }} />
+              {cal.name}
+              {(cal.memberUids || []).length > 0 && (
+                <span className="ws-cal-cal-members-count">
+                  {(cal.memberUids || []).length + 1}
+                  <svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                    <circle cx="5" cy="5" r="2"/><circle cx="9.5" cy="5" r="2"/><path d="M1 13c0-2.21 1.79-4 4-4h5c2.21 0 4 1.79 4 4"/>
+                  </svg>
+                </span>
+              )}
+            </button>
+          ))}
+          <button className="ws-cal-cal-pill ws-cal-cal-pill--new"
+            onClick={() => { setNewCalName(""); setNewCalColor("#1565C0"); setNewCalOpen(true); }}>
+            <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M7 2v10M2 7h10"/>
+            </svg>
+            New
+          </button>
+          {sc.selectedCalendar && (
+            <button className="ws-cal-cal-pill ws-cal-cal-pill--manage"
+              onClick={() => { setRenameVal(sc.selectedCalendar.name); setManageTab("members"); setConfirmDelCal(false); setSharedManageOpen(true); }}>
+              <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <circle cx="7" cy="7" r="2"/><path d="M7 1v2M7 11v2M1 7h2M11 7h2M2.93 2.93l1.41 1.41M9.66 9.66l1.41 1.41M2.93 11.07l1.41-1.41M9.66 4.34l1.41-1.41"/>
+              </svg>
+              Manage
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Shared calendar empty state */}
+      {calMode === "shared" && sharedCalendarStore && sc.sharedCalendars.length === 0 && (
+        <div className="ws-cal-shared-empty">
+          <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <circle cx="13" cy="15" r="5"/><circle cx="27" cy="15" r="5"/>
+            <path d="M3 36c0-5.52 4.48-10 10-10h14c5.52 0 10 4.48 10 10"/>
+          </svg>
+          <p>No shared calendars yet. Create one and invite your team or family.</p>
+          <button className="btn primary" onClick={() => { setNewCalName(""); setNewCalColor("#1565C0"); setNewCalOpen(true); }}>
+            Create shared calendar
+          </button>
+        </div>
+      )}
 
       {/* Toolbar: [spacer] [< Month >] [dropdown + add event] — month always centered */}
       <div className="ws-cal-toolbar">
@@ -687,7 +829,8 @@ export default function CalendarPage({ uid }) {
               </div>
             )}
           </div>
-          <button className="btn primary" onClick={() => openNew()}>
+          <button className="btn primary" onClick={() => openNew()}
+            disabled={calMode === "shared" && sharedCalendarStore && !sc.selectedCalendarId}>
             <IconPlus size={14} /> Add event
           </button>
         </div>
@@ -788,7 +931,7 @@ export default function CalendarPage({ uid }) {
                     a => a.category === "office" && occursOnDate(a, selDate)
                   );
                   const offCat = catOf("office");
-                  return !alreadyOffice ? (
+                  return calMode === "personal" && !alreadyOffice ? (
                     <button
                       className="btn secondary"
                       style={{ padding:"4px 10px", fontSize:12, color: offCat.color, borderColor: offCat.color }}
@@ -817,7 +960,7 @@ export default function CalendarPage({ uid }) {
                     a => a.category === "wfh" && occursOnDate(a, selDate)
                   );
                   const wfhCat = catOf("wfh");
-                  return !alreadyWFH ? (
+                  return calMode === "personal" && !alreadyWFH ? (
                     <button
                       className="btn secondary"
                       style={{ padding:"4px 10px", fontSize:12, color: wfhCat.color, borderColor: wfhCat.color }}
@@ -841,7 +984,8 @@ export default function CalendarPage({ uid }) {
                   ) : null;
                 })()}
                 <button className="btn secondary" style={{ padding:"4px 10px", fontSize:12 }}
-                  onClick={() => openNew(selDate)}>
+                  onClick={() => openNew(selDate)}
+                  disabled={calMode === "shared" && sharedCalendarStore && !sc.selectedCalendarId}>
                   <IconPlus size={12} /> Add
                 </button>
               </div>
@@ -1027,9 +1171,222 @@ export default function CalendarPage({ uid }) {
       {confirmDel && (
         <ConfirmDialog open danger
           message={`Delete "${confirmDel.title}"?${confirmDel.recurrence && confirmDel.recurrence !== "none" ? " All future occurrences will be removed." : ""}`}
-          onConfirm={async () => { await deleteDoc(doc(db, "appointments", confirmDel.id)); setConfirmDel(null); }}
+          onConfirm={async () => {
+            if (calMode === "shared" && sharedCalendarStore) {
+              await sharedCalendarStore.deleteEvent(confirmDel.id);
+            } else {
+              await deleteDoc(doc(db, "appointments", confirmDel.id));
+            }
+            setConfirmDel(null);
+          }}
           onCancel={() => setConfirmDel(null)}
         />
+      )}
+
+      {/* ── New shared calendar modal ──────────────────────────────────────── */}
+      {newCalOpen && createPortal(
+        <div className="modal open" onClick={() => setNewCalOpen(false)}>
+          <div className="modalbox" style={{ maxWidth: 400 }} onClick={e => e.stopPropagation()}>
+            <h2>New shared calendar</h2>
+            <div className="formgrid">
+              <div className="field full">
+                <label>Name</label>
+                <input autoFocus value={newCalName}
+                  onChange={e => setNewCalName(e.target.value)}
+                  placeholder="e.g. Work Team, Family..."
+                  onKeyDown={e => e.key === "Enter" && !newCalBusy && newCalName.trim() && handleCreateCal()} />
+              </div>
+              <div className="field full">
+                <label>Color</label>
+                <div className="ws-cal-color-row">
+                  {["#1565C0","#00897B","#7B1FA2","#E91E63","#F57C00","#2E7D32","#C62828","#0288D1"].map(col => (
+                    <button key={col} type="button"
+                      className={`ws-cal-color-swatch${newCalColor === col ? " ws-cal-color-swatch--active" : ""}`}
+                      style={{ background: col }}
+                      onClick={() => setNewCalColor(col)}
+                      aria-label={col} />
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="modalactions">
+              <button className="btn secondary" onClick={() => setNewCalOpen(false)}>Cancel</button>
+              <button className="btn primary" disabled={newCalBusy || !newCalName.trim()} onClick={handleCreateCal}>
+                {newCalBusy ? "Creating..." : "Create calendar"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {/* ── Manage shared calendar modal ───────────────────────────────────── */}
+      {sharedManageOpen && sc.selectedCalendar && createPortal(
+        <div className="modal open" onClick={() => setSharedManageOpen(false)}>
+          <div className="modalbox" style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
+            <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:18 }}>
+              <span style={{ width:14, height:14, borderRadius:"50%", display:"inline-block", flexShrink:0, background: sc.selectedCalendar.color || "#1565C0" }} />
+              <h2 style={{ margin:0 }}>{sc.selectedCalendar.name}</h2>
+            </div>
+
+            {/* Sub-tabs */}
+            <div className="ws-cal-manage-tabs">
+              <button className={`ws-cal-manage-tab${manageTab === "members" ? " active" : ""}`}
+                onClick={() => setManageTab("members")}>Members</button>
+              {sc.isOwner && (
+                <button className={`ws-cal-manage-tab${manageTab === "settings" ? " active" : ""}`}
+                  onClick={() => setManageTab("settings")}>Settings</button>
+              )}
+            </div>
+
+            {/* Members tab */}
+            {manageTab === "members" && (
+              <div>
+                {/* Owner row */}
+                <div className="ws-cal-member-row">
+                  <div className="ws-cal-member-avatar" style={{ background: sc.selectedCalendar.color || "#1565C0" }}>
+                    {(sc.selectedCalendar.ownerEmail || "?")[0].toUpperCase()}
+                  </div>
+                  <div style={{ flex:1, minWidth:0 }}>
+                    <div className="ws-cal-member-email">{sc.selectedCalendar.ownerEmail}</div>
+                    <div className="ws-cal-member-role">Owner</div>
+                  </div>
+                </div>
+
+                {/* Member rows */}
+                {(sc.selectedCalendar.memberEmails || []).map(email => (
+                  <div key={email} className="ws-cal-member-row">
+                    <div className="ws-cal-member-avatar" style={{ background:"var(--accent)" }}>
+                      {email[0].toUpperCase()}
+                    </div>
+                    <div style={{ flex:1, minWidth:0 }}>
+                      <div className="ws-cal-member-email">{email}</div>
+                      <div className="ws-cal-member-role">Member</div>
+                    </div>
+                    {sc.isOwner && (
+                      <button className="ws-cal-member-remove" title="Remove member"
+                        onClick={() => sc.removeMember(sc.selectedCalendarId, email)}>
+                        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                          <path d="M2 2l10 10M12 2L2 12"/>
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                ))}
+
+                {/* Pending invites */}
+                {(sc.selectedCalendar.pendingEmails || []).map(email => (
+                  <div key={email} className="ws-cal-member-row" style={{ opacity:.6 }}>
+                    <div className="ws-cal-member-avatar" style={{ background:"var(--muted)" }}>
+                      {email[0].toUpperCase()}
+                    </div>
+                    <div style={{ flex:1, minWidth:0 }}>
+                      <div className="ws-cal-member-email">{email}</div>
+                      <div className="ws-cal-member-role" style={{ color:"var(--muted)" }}>Invite pending</div>
+                    </div>
+                    {sc.isOwner && (
+                      <button className="ws-cal-member-remove" title="Cancel invite"
+                        onClick={() => sc.removeMember(sc.selectedCalendarId, email)}>
+                        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                          <path d="M2 2l10 10M12 2L2 12"/>
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                ))}
+
+                {/* Invite form (owner only) */}
+                {sc.isOwner && (
+                  <div className="ws-cal-invite-row">
+                    <input value={inviteEmail} onChange={e => setInviteEmail(e.target.value)}
+                      placeholder="Invite by email..." type="email"
+                      onKeyDown={e => e.key === "Enter" && !inviteBusy && inviteEmail.trim() && handleInvite()}
+                      style={{ flex:1 }} />
+                    <button className="btn primary" style={{ padding:"6px 14px", fontSize:12 }}
+                      disabled={inviteBusy || !inviteEmail.trim()} onClick={handleInvite}>
+                      {inviteBusy ? "Sending..." : "Invite"}
+                    </button>
+                  </div>
+                )}
+
+                {/* Leave button (non-owner only) */}
+                {!sc.isOwner && (
+                  <div style={{ marginTop:16 }}>
+                    <button className="btn secondary" style={{ color:"var(--danger)", borderColor:"var(--danger)" }}
+                      onClick={async () => { await sc.leaveCalendar(sc.selectedCalendarId); setSharedManageOpen(false); }}>
+                      Leave calendar
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Settings tab (owner only) */}
+            {manageTab === "settings" && sc.isOwner && (
+              <div>
+                <div className="field">
+                  <label>Calendar name</label>
+                  <div style={{ display:"flex", gap:8 }}>
+                    <input value={renameVal} onChange={e => setRenameVal(e.target.value)}
+                      placeholder="Calendar name..." style={{ flex:1 }}
+                      onKeyDown={e => {
+                        if (e.key === "Enter" && renameVal.trim() && renameVal !== sc.selectedCalendar.name)
+                          sc.renameCalendar(sc.selectedCalendarId, renameVal);
+                      }} />
+                    <button className="btn primary" style={{ padding:"6px 14px", fontSize:12 }}
+                      disabled={!renameVal.trim() || renameVal === sc.selectedCalendar.name}
+                      onClick={() => sc.renameCalendar(sc.selectedCalendarId, renameVal)}>
+                      Rename
+                    </button>
+                  </div>
+                </div>
+                <div className="field" style={{ marginTop:16 }}>
+                  <label>Color</label>
+                  <div className="ws-cal-color-row">
+                    {["#1565C0","#00897B","#7B1FA2","#E91E63","#F57C00","#2E7D32","#C62828","#0288D1"].map(col => (
+                      <button key={col} type="button"
+                        className={`ws-cal-color-swatch${(sc.selectedCalendar.color || "#1565C0") === col ? " ws-cal-color-swatch--active" : ""}`}
+                        style={{ background: col }}
+                        onClick={() => sc.updateCalendarColor(sc.selectedCalendarId, col)}
+                        aria-label={col} />
+                    ))}
+                  </div>
+                </div>
+                <div style={{ marginTop:24, borderTop:"1px solid var(--line)", paddingTop:16 }}>
+                  {!confirmDelCal ? (
+                    <button className="btn secondary"
+                      style={{ color:"var(--danger)", borderColor:"var(--danger)" }}
+                      onClick={() => setConfirmDelCal(true)}>
+                      Delete calendar
+                    </button>
+                  ) : (
+                    <div style={{ display:"flex", flexWrap:"wrap", gap:8, alignItems:"center" }}>
+                      <span style={{ fontSize:12, color:"var(--danger)", flex:"1 1 100%" }}>
+                        Delete "{sc.selectedCalendar.name}" and all its events?
+                      </span>
+                      <button className="btn secondary" style={{ padding:"4px 10px", fontSize:12 }}
+                        onClick={() => setConfirmDelCal(false)}>Cancel</button>
+                      <button className="btn primary"
+                        style={{ padding:"4px 10px", fontSize:12, background:"var(--danger)", borderColor:"var(--danger)" }}
+                        onClick={async () => {
+                          await sc.deleteCalendar(sc.selectedCalendarId);
+                          setConfirmDelCal(false);
+                          setSharedManageOpen(false);
+                        }}>
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="modalactions" style={{ marginTop:20 }}>
+              <button className="btn secondary" onClick={() => setSharedManageOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

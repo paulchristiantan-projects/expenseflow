@@ -9,6 +9,7 @@ import { useAuth } from "./useAuth";
 import { useSharedHouse, registerUserLookup } from "./useSharedHouse";
 import { useTravel, resolveTravelInvites } from "./useTravel";
 import { useCreditCards } from "./useCreditCards";
+import { useSharedCalendar, resolveSharedCalendarInvites } from "./useSharedCalendar";
 import { monthLabel, mergedCategories } from "./helpers";
 import Home          from "./components/Home";
 import Dashboard    from "./components/Dashboard";
@@ -215,6 +216,7 @@ export default function App() {
   const sharedHouseStore = useSharedHouse(user?.uid, user?.email);
   const travelStore      = useTravel(user?.uid, user?.email);
   const creditCardStore  = useCreditCards(user?.uid);
+  const sharedCalendarStore = useSharedCalendar(user?.uid, user?.email);
 
   // Keep the splash visible for at least 3 s so the full animation plays
   const [splashDone, setSplashDone] = useState(false);
@@ -228,6 +230,7 @@ export default function App() {
     if (user?.uid && user?.email) {
       registerUserLookup(user.uid, user.email);
       resolveTravelInvites(user.uid, user.email);
+      resolveSharedCalendarInvites(user.uid, user.email);
     }
   }, [user?.uid, user?.email]);
 
@@ -758,7 +761,7 @@ export default function App() {
         {/* ── Workspace ── */}
         {view === "notes"    && <Notes    uid={user.uid} />}
         {view === "tasks"    && <Tasks    uid={user.uid} />}
-        {view === "calendar" && <CalendarPage uid={user.uid} />}
+        {view === "calendar" && <CalendarPage uid={user.uid} userEmail={user.email} sharedCalendarStore={sharedCalendarStore} />}
         {view === "notebook" && <Notebook uid={user.uid} userEmail={user.email} />}
         {view === "timelog"      && <TimeLog      uid={user.uid} displayName={displayName} />}
         {view === "dailyreport"  && <DailyReport   uid={user.uid} />}

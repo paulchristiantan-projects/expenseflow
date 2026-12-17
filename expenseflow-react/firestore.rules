@@ -404,6 +404,59 @@ service cloud.firestore {
                     && request.resource.data.items is list;
     }
 
+    // --- Shared Calendars ---
+
+    function isSharedCalMember(cal) {
+      return signedIn()
+        && (cal.data.ownerUid == request.auth.uid
+            || (cal.data.memberUids != null
+                && request.auth.uid in cal.data.memberUids));
+    }
+    function isSharedCalOwner(cal) {
+      return signedIn() && cal.data.ownerUid == request.auth.uid;
+    }
+
+    match /sharedCalendars/{calId} {
+      // Owner and all members can read the calendar doc (name, color, member list).
+      allow read: if isSharedCalMember(resource);
+      // Any authenticated user can create a calendar they own.
+      allow create: if isOwnerField('ownerUid')
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.name.size() <= 100;
+      // Only the owner can update (rename, recolor, manage members). ownerUid is immutable.
+      allow update: if isSharedCalOwner(resource)
+                    && ownerUnchanged('ownerUid')
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.name.size() <= 100;
+      allow delete: if isSharedCalOwner(resource);
+    }
+
+    match /sharedCalendarEvents/{id} {
+      // Any calendar member can read events.
+      allow read: if signedIn() && isSharedCalMember(
+        get(/databases/$(database)/documents/sharedCalendars/$(resource.data.calendarId)));
+      // Any calendar member can create events; createdBy must equal their uid.
+      allow create: if signedIn()
+                    && request.resource.data.createdBy == request.auth.uid
+                    && request.resource.data.calendarId is string
+                    && request.resource.data.calendarId.size() > 0
+                    && request.resource.data.title is string
+                    && request.resource.data.title.size() > 0
+                    && request.resource.data.title.size() <= 200
+                    && isSharedCalMember(
+                         get(/databases/$(database)/documents/sharedCalendars/$(request.resource.data.calendarId)));
+      // Any calendar member can edit any event (collaborative). calendarId cannot change.
+      allow update: if signedIn()
+                    && request.resource.data.calendarId == resource.data.calendarId
+                    && isSharedCalMember(
+                         get(/databases/$(database)/documents/sharedCalendars/$(resource.data.calendarId)));
+      // Any calendar member can delete events.
+      allow delete: if signedIn() && isSharedCalMember(
+        get(/databases/$(database)/documents/sharedCalendars/$(resource.data.calendarId)));
+    }
+
     // --- Default deny ---
     match /{document=**} {
       allow read, write: if false;
