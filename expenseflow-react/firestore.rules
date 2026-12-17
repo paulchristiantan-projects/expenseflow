@@ -272,6 +272,22 @@ service cloud.firestore {
       allow update, delete: if ownsExisting('ownerUid');
     }
 
+    // --- Trip Planner ---
+    // One document per trip, keyed by the same tripId as `trips/{tripId}`.
+    // Stores flights, itinerary, travellers, OOTD and packing list as arrays.
+    //
+    // Read  → any trip member (owner or invited member) can read the planner.
+    // Write → only the trip owner may create, update, or delete the planner.
+
+    match /tripPlanner/{tripId} {
+      allow read: if signedIn() && isTripMember(
+        get(/databases/$(database)/documents/trips/$(tripId)));
+      allow create, update: if signedIn() && isTripOwner(
+        get(/databases/$(database)/documents/trips/$(tripId)));
+      allow delete: if signedIn() && isTripOwner(
+        get(/databases/$(database)/documents/trips/$(tripId)));
+    }
+
     // User preferences: synced across devices (feature visibility, compact, idle timeout).
     // Document ID == the user's uid.
     match /userPreferences/{uid} {

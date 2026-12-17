@@ -177,6 +177,37 @@ export function useTravel(uid, userEmail) {
   };
 }
 
+// ── Trip Planner data hook ─────────────────────────────────────────────────────
+const PLANNER_EMPTY = { flights: [], travellers: [], itinerary: [], ootd: [], reminders: [] };
+
+export function useTripPlanner(tripId) {
+  const [planner,  setPlanner]  = useState(null);
+  const [plannerLoading, setPlannerLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !tripId) { setPlanner(PLANNER_EMPTY); return; }
+    setPlannerLoading(true);
+    const ref = doc(db, "tripPlanner", tripId);
+    const unsub = onSnapshot(
+      ref,
+      (snap) => {
+        setPlanner(snap.exists() ? { ...PLANNER_EMPTY, ...snap.data() } : PLANNER_EMPTY);
+        setPlannerLoading(false);
+      },
+      () => { setPlanner(PLANNER_EMPTY); setPlannerLoading(false); },
+    );
+    return () => unsub();
+  }, [tripId]);
+
+  const saveSection = useCallback(async (section, items) => {
+    if (!tripId) return;
+    const ref = doc(db, "tripPlanner", tripId);
+    await setDoc(ref, { [section]: items, updatedAt: Date.now() }, { merge: true });
+  }, [tripId]);
+
+  return { planner, plannerLoading, saveSection };
+}
+
 /**
  * Resolve pending travel invites when user logs in.
  * Call alongside registerUserLookup.

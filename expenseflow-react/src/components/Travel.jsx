@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { money } from "../helpers";
 import { IconPlus, IconTrash, IconEdit, IconClose } from "./Icons";
 import ConfirmDialog from "./ConfirmDialog";
+import TravelPlanner from "./TravelPlanner";
+import { IcoFlights, IcoWallet, IcoMapPin, IcoUser, IcoMembers } from "./TravelIcons";
 
 const VIEW_LIMIT = 5;
 
@@ -195,18 +197,16 @@ function TripSelector({ trips, onSelect, onCreate }) {
                 onClick={() => onSelect(t.id)}>
                 {/* Plane icon */}
                 <div style={{ width: 42, height: 42, borderRadius: 10, background: "var(--accent-bg)", color: "var(--accent)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2 12.5L7.5 9 5 4l1.5-.5 4 4.5 4-1.5a1.2 1.2 0 0 1 1.5 1.2 1.2 1.2 0 0 1-.9 1.1L11 10l-1 5-1.5.5-.5-4.5L2 12.5z"/>
-                  </svg>
+                  <IcoFlights size={20} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 800, fontSize: 15, color: "var(--text)" }}>{t.name}</div>
                   <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    {t.destination && <span>📍 {t.destination}</span>}
+                    {t.destination && <span style={{ display: "flex", alignItems: "center", gap: 4 }}><IcoMapPin size={12} /> {t.destination}</span>}
                     <span>{members} member{members !== 1 ? "s" : ""}</span>
                   </div>
                 </div>
-                <span style={{ fontSize: 12, color: "var(--accent)", fontWeight: 700, flexShrink: 0 }}>Open →</span>
+                <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, color: "var(--accent)", fontWeight: 700, flexShrink: 0 }}>Open <IcoFlights size={12} /></span>
               </button>
             );
           })}
@@ -233,8 +233,36 @@ function TripSelector({ trips, onSelect, onCreate }) {
   );
 }
 
+// ── Trip tab bar (Expenses ↔ Planner) ────────────────────────────────────────
+function TripTabBar({ active, onChange }) {
+  const tabs = [
+    { key: "dashboard", label: "Expenses", icon: <IcoWallet  size={15} /> },
+    { key: "planner",   label: "Planner",  icon: <IcoFlights size={15} /> },
+  ];
+  return (
+    <div style={{ display: "flex", gap: 6, marginBottom: 20 }}>
+      {tabs.map((t) => (
+        <button key={t.key} onClick={() => onChange(t.key)}
+          style={{
+            display: "flex", alignItems: "center", gap: 7,
+            padding: "9px 22px", borderRadius: 50, fontSize: 13, fontWeight: 700,
+            border: active === t.key ? "none" : "1px solid var(--line)",
+            cursor: "pointer",
+            background: active === t.key ? "var(--accent)" : "var(--card)",
+            color:      active === t.key ? "#fff"          : "var(--muted)",
+            boxShadow:  active === t.key ? "var(--shadow)"  : "none",
+            transition: "all .18s var(--ease)",
+          }}>
+          {t.icon}
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // ── Trip dashboard ────────────────────────────────────────────────────────────
-function TripDashboard({ trip, expenses, isOwner, loading, onAdd, onUpdate, onDelete, onBack, onManageMembers }) {
+function TripDashboard({ trip, expenses, isOwner, loading, onAdd, onUpdate, onDelete, onBack, onManageMembers, onOpenPlanner }) {
   const [modalOpen,    setModalOpen]    = useState(false);
   const [editTarget,   setEditTarget]   = useState(null);
   const [confirmDel,   setConfirmDel]   = useState(null); // expense to delete
@@ -293,7 +321,7 @@ function TripDashboard({ trip, expenses, isOwner, loading, onAdd, onUpdate, onDe
             <span className="tag" style={{ background: color + "22", color, border: "none", padding: "1px 7px", fontSize: 10 }}>{exp.cat}</span>
             <span style={{ fontSize: 11, color: "var(--muted)" }}>{fmtDate(exp.date)}</span>
             {isIndividual
-              ? <span style={{ fontSize: 11, color: "var(--muted)" }}>👤 {exp.assignedTo}</span>
+              ? <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--muted)" }}><IcoUser size={12} /> {exp.assignedTo}</span>
               : memberCount > 1 && <span style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>{money(exp.amount / memberCount)} each</span>}
           </div>
         </div>
@@ -320,16 +348,13 @@ function TripDashboard({ trip, expenses, isOwner, loading, onAdd, onUpdate, onDe
               style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", fontSize: 12, padding: 0, marginRight: 6, fontWeight: 600 }}>
               ← Trips
             </button>
-            {trip.destination && <span style={{ color: "var(--muted)", fontSize: 12 }}>· 📍 {trip.destination}</span>}
+            {trip.destination && <span style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--muted)", fontSize: 12 }}><IcoMapPin size={12} /> {trip.destination}</span>}
           </div>
           <h1>{trip.name}</h1>
         </div>
         <div className="top-actions">
           <button className="btn secondary" style={{ fontSize: 13 }} onClick={onManageMembers}>
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="6" cy="5" r="2.5"/><path d="M1 14c0-3 2-4.5 5-4.5s5 1.5 5 4.5"/>
-              <circle cx="12" cy="5" r="2"/><path d="M15 13c0-2-1.3-3.5-3-3.5"/>
-            </svg>
+            <IcoMembers size={14} />
             Members ({memberCount})
           </button>
           {isOwner && (
@@ -338,12 +363,16 @@ function TripDashboard({ trip, expenses, isOwner, loading, onAdd, onUpdate, onDe
         </div>
       </div>
 
+      {/* ── Tab bar ── */}
+      <div style={{ marginTop: 16 }}>
+        <TripTabBar active="dashboard" onChange={(v) => { if (v === "planner") onOpenPlanner(); }} />
+      </div>
+
       {loading && <div className="loading" style={{ padding: "32px 0" }}>Loading…</div>}
 
-      {!loading && (
-        <>
+      {!loading && (        <>
           {/* ── KPI strip ── */}
-          <div className="grid" style={{ marginBottom: 18, marginTop: 16 }}>
+          <div className="grid" style={{ marginBottom: 18, marginTop: 4 }}>
             <div className="card kpi kpi-accent">
               <div className="label">Trip total</div>
               <div className="value">{money(grandTotal)}</div>
@@ -667,7 +696,7 @@ export default function Travel({ travelStore, userEmail }) {
     addExpense, updateExpense, deleteExpense,
   } = travelStore;
 
-  const [subView, setSubView] = useState("dashboard"); // "dashboard" | "members"
+  const [subView, setSubView] = useState("dashboard"); // "dashboard" | "planner" | "members"
 
   const handleSelect = (id) => { setSelectedTripId(id); setSubView("dashboard"); };
   const handleBack   = ()   => { setSelectedTripId(null); setSubView("dashboard"); };
@@ -699,6 +728,42 @@ export default function Travel({ travelStore, userEmail }) {
     );
   }
 
+  if (subView === "planner") {
+    return (
+      <div>
+        {/* Shared trip header with Members button */}
+        <div className="top" style={{ marginBottom: 0 }}>
+          <div className="greeting">
+            <div className="greeting-sub">
+              <button onClick={handleBack}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", fontSize: 12, padding: 0, marginRight: 6, fontWeight: 600 }}>
+                ← Trips
+              </button>
+              {selectedTrip.destination && <span style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--muted)", fontSize: 12 }}><IcoMapPin size={12} /> {selectedTrip.destination}</span>}
+            </div>
+            <h1>{selectedTrip.name}</h1>
+          </div>
+          <div className="top-actions">
+            <button className="btn secondary" style={{ fontSize: 13 }} onClick={() => setSubView("members")}>
+              <IcoMembers size={14} />
+              Members
+            </button>
+          </div>
+        </div>
+
+        <div style={{ marginTop: 16 }}>
+          <TripTabBar active="planner" onChange={(v) => setSubView(v)} />
+          <TravelPlanner
+            tripId={selectedTripId}
+            tripName={selectedTrip.name}
+            isOwner={isOwner}
+            onBack={() => setSubView("dashboard")}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <TripDashboard
       trip={selectedTrip}
@@ -710,6 +775,7 @@ export default function Travel({ travelStore, userEmail }) {
       onDelete={deleteExpense}
       onBack={handleBack}
       onManageMembers={() => setSubView("members")}
+      onOpenPlanner={() => setSubView("planner")}
     />
   );
 }
