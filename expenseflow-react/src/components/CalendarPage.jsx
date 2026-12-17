@@ -8,7 +8,7 @@ import {
 import {
   IconPlus, IconEdit, IconTrash, IconClose,
   IconCatAppointment, IconCatBirthday, IconCatEvent,
-  IconCatMeeting, IconCatReminder, IconCatHoliday, IconCatLeave,
+  IconCatMeeting, IconCatReminder, IconCatHoliday, IconCatLeave, IconCatOffice, IconCatWFH,
 } from "./Icons";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -85,12 +85,14 @@ async function fetchPhHolidays(year) {
 // ─── Categories ───────────────────────────────────────────────────────────────
 
 const CATEGORIES = [
-  { key: "appointment", label: "Appointment", color: "#0288D1", light: "#E1F5FE", Icon: IconCatAppointment, hasRecurrence: true  },
-  { key: "birthday",    label: "Birthday",    color: "#E91E63", light: "#FCE4EC", Icon: IconCatBirthday,    autoRecurrence: "yearly" },
-  { key: "event",       label: "Event",       color: "#7B1FA2", light: "#F3E5F5", Icon: IconCatEvent,       hasRecurrence: false },
-  { key: "leave",       label: "Leave",       color: "#00897B", light: "#E0F2F1", Icon: IconCatLeave,       hasRecurrence: false, hasLeaveType: true },
-  { key: "meeting",     label: "Meeting",     color: "#00695C", light: "#E0F2F1", Icon: IconCatMeeting,     hasRecurrence: true  },
-  { key: "reminder",    label: "Reminder",    color: "#F57C00", light: "#FFF3E0", Icon: IconCatReminder,    hasRecurrence: true  },
+  { key: "appointment", label: "Appointment",    color: "#0288D1", light: "#E1F5FE", Icon: IconCatAppointment, hasRecurrence: true  },
+  { key: "birthday",    label: "Birthday",        color: "#E91E63", light: "#FCE4EC", Icon: IconCatBirthday,    autoRecurrence: "yearly" },
+  { key: "event",       label: "Event",           color: "#7B1FA2", light: "#F3E5F5", Icon: IconCatEvent,       hasRecurrence: false },
+  { key: "leave",       label: "Leave",           color: "#00897B", light: "#E0F2F1", Icon: IconCatLeave,       hasRecurrence: false, hasLeaveType: true },
+  { key: "meeting",     label: "Meeting",         color: "#00695C", light: "#E0F2F1", Icon: IconCatMeeting,     hasRecurrence: true  },
+  { key: "office",      label: "Office Day",      color: "#1565C0", light: "#E3F2FD", Icon: IconCatOffice,      hasRecurrence: false },
+  { key: "reminder",    label: "Reminder",        color: "#F57C00", light: "#FFF3E0", Icon: IconCatReminder,    hasRecurrence: true  },
+  { key: "wfh",         label: "Work From Home",  color: "#2E7D32", light: "#E8F5E9", Icon: IconCatWFH,         hasRecurrence: false },
 ];
 
 const LEAVE_TYPES = [
@@ -321,7 +323,7 @@ function CategoryList({ appts, category, onEdit, onDelete }) {
   }
 
   const isBirthday    = category === "birthday";
-  const isEvent       = category === "event";
+  const isEvent       = category === "event" || category === "office" || category === "wfh";
   const hasRecurrence = !isBirthday && !isEvent;
 
   return (
@@ -779,10 +781,70 @@ export default function CalendarPage({ uid }) {
           <div className="ws-cal-side">
             <div className="ws-cal-side-header">
               <span>{fmtDate(selDate, { weekday:"long", month:"long", day:"numeric" })}</span>
-              <button className="btn secondary" style={{ padding:"4px 10px", fontSize:12 }}
-                onClick={() => openNew(selDate)}>
-                <IconPlus size={12} /> Add
-              </button>
+              <div style={{ display:"flex", gap:6 }}>
+                {/* Quick Office Day toggle */}
+                {(() => {
+                  const alreadyOffice = filteredAppts.some(
+                    a => a.category === "office" && occursOnDate(a, selDate)
+                  );
+                  const offCat = catOf("office");
+                  return !alreadyOffice ? (
+                    <button
+                      className="btn secondary"
+                      style={{ padding:"4px 10px", fontSize:12, color: offCat.color, borderColor: offCat.color }}
+                      title="Mark this day as an office day"
+                      onClick={async () => {
+                        await addDoc(collection(db, "appointments"), {
+                          uid,
+                          title: "Office Day",
+                          date: selDate,
+                          endDate: null,
+                          time: null,
+                          note: null,
+                          category: "office",
+                          recurrence: "none",
+                          leaveType: null,
+                          createdAt: serverTimestamp(),
+                        });
+                      }}>
+                      <IconCatOffice size={12} /> Office
+                    </button>
+                  ) : null;
+                })()}
+                {/* Quick WFH toggle */}
+                {(() => {
+                  const alreadyWFH = filteredAppts.some(
+                    a => a.category === "wfh" && occursOnDate(a, selDate)
+                  );
+                  const wfhCat = catOf("wfh");
+                  return !alreadyWFH ? (
+                    <button
+                      className="btn secondary"
+                      style={{ padding:"4px 10px", fontSize:12, color: wfhCat.color, borderColor: wfhCat.color }}
+                      title="Mark this day as work from home"
+                      onClick={async () => {
+                        await addDoc(collection(db, "appointments"), {
+                          uid,
+                          title: "Work From Home",
+                          date: selDate,
+                          endDate: null,
+                          time: null,
+                          note: null,
+                          category: "wfh",
+                          recurrence: "none",
+                          leaveType: null,
+                          createdAt: serverTimestamp(),
+                        });
+                      }}>
+                      <IconCatWFH size={12} /> WFH
+                    </button>
+                  ) : null;
+                })()}
+                <button className="btn secondary" style={{ padding:"4px 10px", fontSize:12 }}
+                  onClick={() => openNew(selDate)}>
+                  <IconPlus size={12} /> Add
+                </button>
+              </div>
             </div>
             {(phHolidays[selDate] || []).map((h, i) => (
               <div key={i} className="ws-cal-holiday-card">

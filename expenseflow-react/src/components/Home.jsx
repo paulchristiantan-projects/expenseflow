@@ -207,44 +207,50 @@ export default function Home({
       {/* ── Summary KPI strip ── */}
       <div className="grid" style={{ marginBottom: 28 }}>
         {/* Personal */}
-        <div className="card kpi kpi-accent" style={{ cursor: "pointer" }} onClick={() => onView("personal")}>
-          <div className="label">Personal expenses</div>
-          <div className="value">{money(personalTotal)}</div>
-          <small style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <span>{monthName}</span>
-            {trendPct !== null && (
-              <span style={{ fontWeight: 700, color: trendUp ? "var(--danger)" : "var(--good)" }}>
-                {trendUp ? "↑" : "↓"} {Math.abs(trendPct)}% vs last mo
-              </span>
-            )}
-          </small>
-        </div>
+        {navPrefs.personal !== false && (
+          <div className="card kpi kpi-accent" style={{ cursor: "pointer" }} onClick={() => onView("personal")}>
+            <div className="label">Personal expenses</div>
+            <div className="value">{money(personalTotal)}</div>
+            <small style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span>{monthName}</span>
+              {trendPct !== null && (
+                <span style={{ fontWeight: 700, color: trendUp ? "var(--danger)" : "var(--good)" }}>
+                  {trendUp ? "↑" : "↓"} {Math.abs(trendPct)}% vs last mo
+                </span>
+              )}
+            </small>
+          </div>
+        )}
 
         {/* Shared houses */}
-        <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("shared-house")}>
-          <div className="label">Shared expenses</div>
-          <div className="value">{money(sharedTotal)}</div>
-          <small>{sharedHouseCount > 0 ? `${sharedHouseCount} house${sharedHouseCount !== 1 ? "s" : ""} · ${monthName}` : "No shared houses yet"}</small>
-        </div>
+        {navPrefs["shared-house"] !== false && (
+          <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("shared-house")}>
+            <div className="label">Shared expenses</div>
+            <div className="value">{money(sharedTotal)}</div>
+            <small>{sharedHouseCount > 0 ? `${sharedHouseCount} house${sharedHouseCount !== 1 ? "s" : ""} · ${monthName}` : "No shared houses yet"}</small>
+          </div>
+        )}
 
         {/* Savings */}
-        <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("budget")}>
-          <div className="label">Total savings</div>
-          <div className="value">{money(walletTotal)}</div>
-          <small>
-            {wallets.length} account{wallets.length !== 1 ? "s" : ""}
-            {walletLastUpdated && <span style={{ marginLeft: 6 }}>· as of {walletLastUpdated}</span>}
-          </small>
-        </div>
+        {navPrefs.budget !== false && (
+          <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("budget")}>
+            <div className="label">Total savings</div>
+            <div className="value">{money(walletTotal)}</div>
+            <small>
+              {wallets.length} account{wallets.length !== 1 ? "s" : ""}
+              {walletLastUpdated && <span style={{ marginLeft: 6 }}>· as of {walletLastUpdated}</span>}
+            </small>
+          </div>
+        )}
 
-        {/* Net take-home / placeholder */}
-        {salaryNet ? (
+        {/* Net take-home / Combined expenses */}
+        {salaryNet && navPrefs.salary !== false ? (
           <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("salary")}>
             <div className="label">{salaryNet.hasNet ? "Net take-home" : "Current salary"}</div>
             <div className="value">{money(salaryNet.net)}</div>
             <small>monthly</small>
           </div>
-        ) : (
+        ) : (navPrefs.personal !== false || navPrefs["shared-house"] !== false) && (
           <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("personal")}>
             <div className="label">Combined expenses</div>
             <div className="value">{money(personalTotal + sharedTotal)}</div>
@@ -254,7 +260,7 @@ export default function Home({
       </div>
 
       {/* ── Credit card reminders — only unpaid cards ── */}
-      {cards.length > 0 && (
+      {navPrefs.creditcards !== false && cards.length > 0 && (
         <div style={{ marginBottom: 28 }}>
           <SectionDivider label="Pending Credit Card Payments" />
           {ccReminders.length === 0 ? (

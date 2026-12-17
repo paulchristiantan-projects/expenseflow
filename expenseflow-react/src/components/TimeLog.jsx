@@ -331,7 +331,19 @@ function DayDetail({ selectedDate, logs, activeLog, elapsed, onDelete }) {
 
 export default function TimeLog({ uid, displayName }) {
   const [logs,        setLogs]        = useState([]);
-  const [activeLog,   setActiveLog]   = useState(null);
+  // ── Initialise activeLog from localStorage so the timer shows instantly on
+  //    same-device refresh (before Firestore responds).
+  const [activeLog,   setActiveLog]   = useState(() => {
+    if (!uid) return null;
+    try {
+      const raw = localStorage.getItem(`tl_active_${uid}`);
+      if (!raw) return null;
+      const { id, clockIn, location, date } = JSON.parse(raw);
+      if (!clockIn) return null;
+      return { id, clockIn: new Date(clockIn), location, date };
+    } catch { return null; }
+  });
+  const [loading,     setLoading]     = useState(true);
   const [busy,        setBusy]        = useState(false);
   const [noteModal,   setNoteModal]   = useState(false);
   const [pendingNote, setPendingNote] = useState("");
@@ -356,8 +368,26 @@ export default function TimeLog({ uid, displayName }) {
     return onSnapshot(q, snap => {
       const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       setLogs(docs);
+      setLoading(false);
       const open = docs.find(d => !d.clockOut);
       setActiveLog(open || null);
+      // Keep localStorage in sync so same-device refresh is instant
+      if (open) {
+        const clockInDate = open.clockIn?.toDate?.() ?? (open.clockIn instanceof Date ? open.clockIn : null);
+        try {
+          localStorage.setItem(`tl_active_${uid}`, JSON.stringify({
+            id: open.id,
+            clockIn: clockInDate?.toISOString() ?? null,
+            location: open.location || "office",
+            date: open.date,
+          }));
+        } catch {}
+      } else {
+        localStorage.removeItem(`tl_active_${uid}`);
+      }
+    }, err => {
+      console.error("TimeLog listener error:", err);
+      setLoading(false);
     });
   }, [uid]);
 
@@ -481,7 +511,9 @@ export default function TimeLog({ uid, displayName }) {
           <div className="tl-status-row">
             <span className={`tl-status-dot${activeLog ? " tl-status-dot--active" : ""}`} />
             <span className="tl-status-label">
-              {activeLog ? "Currently clocked in" : "Ready to clock in"}
+              {loading && !activeLog
+                ? "Checking session…"
+                : activeLog ? "Currently clocked in" : "Ready to clock in"}
             </span>
             {activeLog?.location && (() => {
               const loc = LOCATIONS.find(l => l.key === activeLog.location);

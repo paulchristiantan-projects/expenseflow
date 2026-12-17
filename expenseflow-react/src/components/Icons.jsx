@@ -344,6 +344,30 @@ export function IconTimelog({ size = 18 }) {
   );
 }
 
+export function IconCatWFH({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1.5 8L9 2l7.5 6V16a1 1 0 0 1-1 1h-4v-4H7.5v4h-4a1 1 0 0 1-1-1V8z"/>
+      <rect x="6.5" y="8" width="5" height="3.5" rx=".6"/>
+      <path d="M8 11.5v1.2M10 11.5v1.2M7.2 12.7h3.6"/>
+    </svg>
+  );
+}
+
+export function IconCatOffice({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2" width="14" height="15" rx="1.5"/>
+      <path d="M2 6.5h14"/>
+      <path d="M6 6.5V17M12 6.5V17"/>
+      <rect x="6.5" y="9.5"  width="1.8" height="1.8" rx=".4" fill="currentColor" stroke="none"/>
+      <rect x="9.7"  y="9.5"  width="1.8" height="1.8" rx=".4" fill="currentColor" stroke="none"/>
+      <rect x="6.5" y="13"   width="1.8" height="1.8" rx=".4" fill="currentColor" stroke="none"/>
+      <rect x="9.7"  y="13"   width="1.8" height="1.8" rx=".4" fill="currentColor" stroke="none"/>
+    </svg>
+  );
+}
+
 export function IconDailyReport({ size = 18 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
