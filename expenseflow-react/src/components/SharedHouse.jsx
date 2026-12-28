@@ -10,6 +10,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import { useToast } from "./Toast";
 import MonthPicker from "./MonthPicker";
 import BillMonitor from "./BillMonitor";
+import ApplianceCalculator from "./ApplianceCalculator";
 
 const MONTHS_LONG = [
   "January","February","March","April","May","June",
@@ -375,7 +376,7 @@ export default function SharedHouse({
   } = sharedHouseStore;
 
   const [showBulkImport, setShowBulkImport] = useState(false);
-  const [houseTab,       setHouseTab]       = useState("overview"); // "overview" | "members" | "bills"
+  const [houseTab,       setHouseTab]       = useState("overview"); // "overview" | "members" | "bills" | "appliances"
 
   // ── Utility bills from Bill Monitor ─────────────────────────────────────
   const [utilityBills, setUtilityBills] = useState([]);
@@ -554,6 +555,18 @@ export default function SharedHouse({
           </svg>
           <span>Bill Monitor</span>
         </button>
+        <button
+          className={`tab-btn${houseTab === "appliances" ? " active" : ""}`}
+          onClick={() => setHouseTab("appliances")}
+        >
+          <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="4" width="14" height="10" rx="2"/>
+            <path d="M6 4V2M12 4V2"/>
+            <circle cx="9" cy="9" r="2"/>
+            <path d="M9 7V5M9 13v-2M7 9H5M13 9h-2"/>
+          </svg>
+          <span>Appliances</span>
+        </button>
       </div>
       {/* ══ OVERVIEW TAB ══ */}
       {houseTab === "overview" && (
@@ -673,6 +686,17 @@ export default function SharedHouse({
           houseId={selectedHouse.id}
           ownerUid={selectedHouse.ownerUid}
           isOwner={isOwner}
+        />
+      )}
+
+      {/* ══ APPLIANCES TAB ══ */}
+      {houseTab === "appliances" && (
+        <ApplianceCalculator
+          houseId={selectedHouse.id}
+          memberCount={
+            1 +
+            (selectedHouse.memberEmails?.length  || 0)
+          }
         />
       )}
 

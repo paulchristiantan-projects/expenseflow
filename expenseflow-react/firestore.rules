@@ -54,6 +54,26 @@ service cloud.firestore {
       return request.resource.data[field] == resource.data[field];
     }
 
+    // Credit card document shape validation.
+    function validCardData() {
+      let d = request.resource.data;
+      return d.name is string
+          && d.name.size() > 0
+          && d.name.size() <= 60
+          && d.soaDate is number
+          && d.soaDate >= 1
+          && d.soaDate <= 31
+          && d.limit is number
+          && d.limit >= 0
+          && d.limit <= 10000000
+          && (!('last4' in d)
+              || (d.last4 is string && d.last4.size() <= 4))
+          && (!('note' in d)
+              || (d.note is string && d.note.size() <= 200))
+          && (!('expiry' in d)
+              || (d.expiry is string && d.expiry.size() <= 7));
+    }
+
     // --- Personal collections (scoped by `uid`) ---
 
     match /transactions/{id} {
@@ -143,8 +163,8 @@ service cloud.firestore {
 
     match /creditCards/{id} {
       allow read, delete: if ownsExisting('uid');
-      allow create: if isOwnerField('uid');
-      allow update: if ownsExisting('uid') && ownerUnchanged('uid');
+      allow create: if isOwnerField('uid') && validCardData();
+      allow update: if ownsExisting('uid') && ownerUnchanged('uid') && validCardData();
     }
 
     match /creditCardPayments/{id} {
@@ -505,6 +525,32 @@ service cloud.firestore {
       // Any calendar member can delete events.
       allow delete: if signedIn() && isSharedCalMember(
         get(/databases/$(database)/documents/sharedCalendars/$(resource.data.calendarId)));
+    }
+
+    // --- Appliance Calculator (shared house) ---
+    // Any house member can read and write (collaborative — all members track their appliances).
+    match /houseAppliances/{id} {
+      allow read: if signedIn() && isHouseMember(
+        get(/databases/$(database)/documents/sharedHouses/$(resource.data.houseId)));
+
+      allow create: if signedIn()
+                    && request.resource.data.houseId is string
+                    && request.resource.data.houseId.size() > 0
+                    && request.resource.data.watts is number
+                    && request.resource.data.watts > 0
+                    && isHouseMember(
+                         get(/databases/$(database)/documents/sharedHouses/$(request.resource.data.houseId)));
+
+      allow update: if signedIn()
+                    && request.resource.data.houseId == resource.data.houseId
+                    && request.resource.data.watts is number
+                    && request.resource.data.watts > 0
+                    && isHouseMember(
+                         get(/databases/$(database)/documents/sharedHouses/$(resource.data.houseId)));
+
+      allow delete: if signedIn()
+                    && isHouseMember(
+                         get(/databases/$(database)/documents/sharedHouses/$(resource.data.houseId)));
     }
 
     // --- Default deny ---

@@ -159,6 +159,41 @@ export function monthlySalary(amount, frequency = "monthly") {
   }
 }
 
+// Strip HTML tags and known injection patterns from free-text before saving.
+// React already escapes output, but this adds server-side defense-in-depth.
+export function sanitizeText(str, maxLength = 500) {
+  if (typeof str !== "string") return "";
+  return str
+    .replace(/<[^>]*>/g, "")          // strip HTML tags
+    .replace(/javascript:/gi, "")     // strip js: pseudo-protocol
+    .replace(/on\w+\s*=/gi, "")       // strip inline event handlers
+    .slice(0, maxLength)
+    .trim();
+}
+
+// Returns a warning string if the input looks like sensitive data that
+// should not be stored (full card numbers, SSS, TIN, PhilHealth IDs).
+// Returns null if no pattern is detected.
+export function detectSensitivePattern(str) {
+  if (!str) return null;
+  // 16-digit card number (with optional spaces or dashes)
+  if (/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/.test(str))
+    return "Looks like a full card number — store only the last 4 digits.";
+  // SSS number: XX-XXXXXXX-X
+  if (/\b\d{2}-\d{7}-\d\b/.test(str))
+    return "Looks like an SSS number — avoid storing government IDs.";
+  // TIN: XXX-XXX-XXX or XXX-XXX-XXX-XXX
+  if (/\b\d{3}-\d{3}-\d{3}(-\d{3})?\b/.test(str))
+    return "Looks like a TIN — avoid storing government IDs.";
+  // PhilHealth: XX-XXXXXXXXX-X
+  if (/\b\d{2}-\d{9}-\d\b/.test(str))
+    return "Looks like a PhilHealth ID — avoid storing government IDs.";
+  // Passport: 2 letters + 7 digits (PH format)
+  if (/\b[A-Z]{2}\d{7}\b/.test(str))
+    return "Looks like a passport number — avoid storing government IDs.";
+  return null;
+}
+
 // Given salary entries, return them sorted by effective date descending plus
 // per-entry growth vs. the previous (older) salary, as monthly-equivalent.
 // Growth is compared on total monthly pay (base + allowance).

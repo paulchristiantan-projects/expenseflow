@@ -46,6 +46,7 @@ export function useCreditCards(uid) {
       color:     data.color   || "indigo",
       network:   data.network || "visa",
       note:      data.note    || "",
+      last4:     (data.last4  || "").replace(/\D/g, "").slice(0, 4),
       createdAt: Date.now(),
     });
     return ref.id;
@@ -60,6 +61,7 @@ export function useCreditCards(uid) {
       color:   data.color   || "indigo",
       network: data.network || "visa",
       note:    data.note    || "",
+      last4:   (data.last4  || "").replace(/\D/g, "").slice(0, 4),
     });
   }, []);
 

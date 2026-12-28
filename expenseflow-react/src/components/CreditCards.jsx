@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { IconPlus, IconEdit, IconTrash } from "./Icons";
 import ConfirmDialog from "./ConfirmDialog";
 import { useToast } from "./Toast";
+import { detectSensitivePattern } from "../helpers";
 
 // Render modal overlays at document.body so position:fixed is always relative
 // to the viewport, never to a CSS-transformed ancestor inside .main
@@ -147,7 +148,7 @@ function VisualCard({ card, selected, onClick }) {
       </div>
 
       {/* Masked card number */}
-      <div className="cc-number">•••• &nbsp;•••• &nbsp;•••• &nbsp;••••</div>
+      <div className="cc-number">•••• &nbsp;•••• &nbsp;•••• &nbsp;{card.last4 ? card.last4 : "••••"}</div>
 
       {/* Bank name + note */}
       <div className="cc-bank">{card.name}</div>
@@ -176,7 +177,7 @@ function VisualCard({ card, selected, onClick }) {
 
 // ── Card Form Modal ───────────────────────────────────────────────────────────
 function CardModal({ open, initial, onClose, onSave }) {
-  const blank = { name: "", soaDate: "", expiry: "", limit: "", color: "indigo", network: "visa", note: "" };
+  const blank = { name: "", soaDate: "", expiry: "", limit: "", color: "indigo", network: "visa", note: "", last4: "" };
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
 
@@ -186,7 +187,7 @@ function CardModal({ open, initial, onClose, onSave }) {
       name: initial.name, soaDate: String(initial.soaDate),
       expiry: initial.expiry || "", limit: String(initial.limit),
       color: initial.color || "indigo", network: initial.network || "visa",
-      note: initial.note || "",
+      note: initial.note || "", last4: initial.last4 || "",
     } : blank);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -209,6 +210,16 @@ function CardModal({ open, initial, onClose, onSave }) {
               <label>Bank / Card Name</label>
               <input value={form.name} onChange={e => f("name", e.target.value)}
                 placeholder="e.g. BPI, CITI, UnionBank" required />
+            </div>
+            <div className="field">
+              <label>Last 4 Digits</label>
+              <input
+                value={form.last4 ?? ""}
+                onChange={e => f("last4", e.target.value.replace(/\D/g, "").slice(0, 4))}
+                placeholder="1234"
+                maxLength={4}
+                inputMode="numeric"
+              />
             </div>
             <div className="field">
               <label>SOA Date (day of month)</label>
@@ -245,7 +256,12 @@ function CardModal({ open, initial, onClose, onSave }) {
             </div>
             <div className="field full">
               <label>Note (optional)</label>
-              <input value={form.note} onChange={e => f("note", e.target.value)} placeholder="e.g. NAFFL, supplementary" />
+              <input value={form.note ?? ""} onChange={e => f("note", e.target.value)} placeholder="e.g. NAFFL, supplementary" />
+              {detectSensitivePattern(form.note) && (
+                <div style={{ fontSize: 11, color: "var(--danger)", marginTop: 4, display: "flex", alignItems: "center", gap: 5 }}>
+                  ⚠️ {detectSensitivePattern(form.note)}
+                </div>
+              )}
             </div>
           </div>
           <div className="modalactions">
