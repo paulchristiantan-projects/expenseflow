@@ -744,6 +744,7 @@ export default function App() {
             today={today}
             personalHouse={house}
             personalGrocery={grocery}
+            uid={user.uid}
           />
         )}
 

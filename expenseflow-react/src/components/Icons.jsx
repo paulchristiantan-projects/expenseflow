@@ -524,3 +524,13 @@ export function getCatIcon(catName, size = 16) {
   if (n.includes("house"))                                  return <IconHouse        size={size} />;
   return                                                           <IconMoreDots     size={size} />;
 }
+
+export function IconBillMonitor({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2" width="14" height="14" rx="2"/>
+      <path d="M5 12.5l2.5-3 2 2L12 8"/>
+      <path d="M5 6h3M5 8h2"/>
+    </svg>
+  );
+}

@@ -184,6 +184,40 @@ service cloud.firestore {
                     && request.resource.data.amount >= 0;
     }
 
+    // Utility bills: Meralco (electricity) and Water — shared house scoped.
+    // House members can read; only the house owner can write.
+    match /utilityBills/{id} {
+      // Any member of the associated house can read
+      allow read: if signedIn()
+                  && isHouseMember(
+                       get(/databases/$(database)/documents/sharedHouses/$(resource.data.houseId)));
+
+      // House owner can create valid entries
+      allow create: if signedIn()
+                    && validAmount()
+                    && request.resource.data.type in ['meralco', 'water', 'internet', 'house-payment', 'association-dues']
+                    && request.resource.data.date is string
+                    && request.resource.data.date.size() == 10
+                    && isHouseOwner(
+                         get(/databases/$(database)/documents/sharedHouses/$(request.resource.data.houseId)));
+
+      // House owner can update (type and houseId are immutable)
+      allow update: if signedIn()
+                    && validAmount()
+                    && request.resource.data.type    == resource.data.type
+                    && request.resource.data.houseId == resource.data.houseId
+                    && isHouseOwner(
+                         get(/databases/$(database)/documents/sharedHouses/$(resource.data.houseId)));
+
+      // House owner can delete
+      allow delete: if signedIn()
+                    && isHouseOwner(
+                         get(/databases/$(database)/documents/sharedHouses/$(resource.data.houseId)));
+
+      // Personal bills (uid-scoped) — allows migration reads and owner deletion
+      allow read, delete: if ownsExisting('uid');
+    }
+
     // --- userLookup: a user may only write their own {uid} doc ---
     // Readable by any signed-in user so invite-by-email can resolve a uid.
     match /userLookup/{uid} {

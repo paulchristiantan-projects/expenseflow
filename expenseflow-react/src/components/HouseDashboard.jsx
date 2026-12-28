@@ -310,10 +310,9 @@ export default function HouseDashboard({
               const displayCat = normalizeCat(x.cat);
               const meta       = categories.find((c) => c.key === displayCat) || { icon:"other" };
               const uc         = USAGE_CONFIG[displayCat];
-              const subtitle   = [
-                uc && x.usage != null ? `${x.usage.toLocaleString()} ${uc.unit}` : null,
-                x.note || null,
-              ].filter(Boolean).join(" · ");
+              const usagePart  = uc && x.usage != null ? `${x.usage.toLocaleString()} ${uc.unit}` : null;
+              const notePart   = x.fromBillMonitor ? "Bill Monitor" : (x.note || null);
+              const subtitle   = [usagePart, notePart].filter(Boolean).join(" · ");
               return (
                 <ItemRow
                   key={x.id}
@@ -321,9 +320,9 @@ export default function HouseDashboard({
                   title={displayCat}
                   subtitle={subtitle || null}
                   amount={x.amount}
-                  readOnly={readOnly}
-                  onEdit={() => setModal(x)}
-                  onDelete={() => setConfirmItem({ type:"bill", id:x.id, sharedDocId:x.sharedDocId, label:displayCat })}
+                  readOnly={readOnly || x.fromBillMonitor}
+                  onEdit={x.fromBillMonitor ? undefined : () => setModal(x)}
+                  onDelete={x.fromBillMonitor ? undefined : () => setConfirmItem({ type:"bill", id:x.id, sharedDocId:x.sharedDocId, label:displayCat })}
                 />
               );
             })}

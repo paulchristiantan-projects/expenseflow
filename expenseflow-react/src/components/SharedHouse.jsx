@@ -1,5 +1,7 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
+import { db } from "../firebase";
+import { collection, query, where, onSnapshot } from "firebase/firestore";
 import { IconTrash, IconPlus, IconImport } from "./Icons";
 import HouseDashboard from "./HouseDashboard";
 import { HouseBulkImportModal, effectiveHouseBycat } from "./HouseExpenses";
@@ -7,6 +9,7 @@ import { money, monthLabel } from "../helpers";
 import ConfirmDialog from "./ConfirmDialog";
 import { useToast } from "./Toast";
 import MonthPicker from "./MonthPicker";
+import BillMonitor from "./BillMonitor";
 
 const MONTHS_LONG = [
   "January","February","March","April","May","June",
@@ -359,7 +362,7 @@ function MembersPanel({ house, isOwner, userEmail, onInvite, onRemove, onRename,
 // ── Main SharedHouse component ────────────────────────────────────────────────
 export default function SharedHouse({
   sharedHouseStore, month, onMonthChange, months, userEmail, today,
-  personalHouse, personalGrocery,
+  personalHouse, personalGrocery, uid,
 }) {
   const {
     sharedHouses, selectedHouseId, setSelectedHouseId,
@@ -372,7 +375,40 @@ export default function SharedHouse({
   } = sharedHouseStore;
 
   const [showBulkImport, setShowBulkImport] = useState(false);
-  const [houseTab,       setHouseTab]       = useState("overview"); // "overview" | "members"
+  const [houseTab,       setHouseTab]       = useState("overview"); // "overview" | "members" | "bills"
+
+  // ── Utility bills from Bill Monitor ─────────────────────────────────────
+  const [utilityBills, setUtilityBills] = useState([]);
+  useEffect(() => {
+    setUtilityBills([]);
+    if (!selectedHouseId) return;
+    const q = query(collection(db, "utilityBills"), where("houseId", "==", selectedHouseId));
+    return onSnapshot(q, snap => {
+      setUtilityBills(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    });
+  }, [selectedHouseId]);
+
+  // Convert utility bills to house-entry shape for the current month
+  const monthUtilityEntries = useMemo(() => {
+    const TYPE_TO_CAT = {
+      meralco:           "Electricity",
+      water:             "Water",
+      internet:          "Internet",
+      "house-payment":   "House Payment",
+      "association-dues":"Association Dues",
+    };
+    return utilityBills
+      .filter(b => b.date?.startsWith(month))
+      .map(b => ({
+        id:              b.id,
+        cat:             TYPE_TO_CAT[b.type] || b.type,
+        amount:          b.amount,
+        usage:           b.consumption ?? null,
+        note:            null,
+        month,
+        fromBillMonitor: true,
+      }));
+  }, [utilityBills, month]);
 
   // ── All hooks MUST be before any conditional return ──────────────────────
   const year = month.slice(0, 4);
@@ -387,8 +423,9 @@ export default function SharedHouse({
     ];
     const set = new Set(all.map((x) => x.month).filter(Boolean));
     months.forEach((m) => set.add(m));
+    utilityBills.forEach(b => { if (b.date) set.add(b.date.slice(0, 7)); });
     return [...set].sort().reverse();
-  }, [house, grocery, sharedHouseStore.tuition, sharedHouseStore.otherExpense, months]);
+  }, [house, grocery, sharedHouseStore.tuition, sharedHouseStore.otherExpense, months, utilityBills]);
 
   // Year-level data for the "Year at a glance" section
   const yearHouseData = useMemo(() => {
@@ -397,9 +434,10 @@ export default function SharedHouse({
       ...grocery,
       ...(sharedHouseStore.tuition      || []),
       ...(sharedHouseStore.otherExpense || []),
+      ...utilityBills.map(b => ({ month: b.date?.slice(0, 7) })),
     ];
     return allItems.filter((x) => x.month?.startsWith(year));
-  }, [house, grocery, sharedHouseStore.tuition, sharedHouseStore.otherExpense, year]);
+  }, [house, grocery, sharedHouseStore.tuition, sharedHouseStore.otherExpense, utilityBills, year]);
 
   const monthHouse   = house.filter((x)   => x.month === month);
   const monthGrocery = grocery.filter((x) => x.month === month);
@@ -430,7 +468,15 @@ export default function SharedHouse({
     const mGrocery = grocery.filter((x) => x.month === key);
     const mTuition = (sharedHouseStore.tuition      || []).filter((x) => x.month === key);
     const mOther   = (sharedHouseStore.otherExpense || []).filter((x) => x.month === key);
-    const bycat    = effectiveHouseBycat(mHouse, mGrocery, mTuition, mOther);
+    const mUtil    = utilityBills
+      .filter(b => b.date?.startsWith(key))
+      .map(b => ({
+        cat: { meralco: "Electricity", water: "Water", internet: "Internet", "house-payment": "House Payment", "association-dues": "Association Dues" }[b.type] || b.type,
+        amount: b.amount,
+        month: key,
+      }));
+    const utilCats = new Set(mUtil.map(u => u.cat));
+    const bycat    = effectiveHouseBycat([...mHouse.filter(h => !utilCats.has(h.cat)), ...mUtil], mGrocery, mTuition, mOther);
     const total    = Object.values(bycat).reduce((s, v) => s + v, 0);
     if (total > 0) yearMonthMap[key] = total;
   }
@@ -497,15 +543,29 @@ export default function SharedHouse({
           </svg>
           <span>Members</span>
         </button>
+        <button
+          className={`tab-btn${houseTab === "bills" ? " active" : ""}`}
+          onClick={() => setHouseTab("bills")}
+        >
+          <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="2" width="14" height="14" rx="2"/>
+            <path d="M5 12.5l2.5-3 2 2L12 8"/>
+            <path d="M5 6h3M5 8h2"/>
+          </svg>
+          <span>Bill Monitor</span>
+        </button>
       </div>
-
       {/* ══ OVERVIEW TAB ══ */}
       {houseTab === "overview" && (
         <>
           <SectionDivider label={monthName} />
 
           <HouseDashboard
-            house={monthHouse}
+            house={[
+              // Exclude manual house entries for categories already covered by Bill Monitor
+              ...monthHouse.filter(h => !new Set(monthUtilityEntries.map(e => e.cat)).has(h.cat)),
+              ...monthUtilityEntries,
+            ]}
             grocery={monthGrocery}
             tuition={sharedHouseStore.tuition?.filter((x) => x.month === month) || []}
             otherExpense={sharedHouseStore.otherExpense?.filter((x) => x.month === month) || []}
@@ -604,6 +664,15 @@ export default function SharedHouse({
           onClear={clearSharedData}
           personalHouseCount={personalHouse?.length || 0}
           personalGroceryCount={personalGrocery?.length || 0}
+        />
+      )}
+
+      {/* ══ BILLS TAB ══ */}
+      {houseTab === "bills" && (
+        <BillMonitor
+          houseId={selectedHouse.id}
+          ownerUid={selectedHouse.ownerUid}
+          isOwner={isOwner}
         />
       )}
 
