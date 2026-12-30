@@ -553,6 +553,29 @@ service cloud.firestore {
                          get(/databases/$(database)/documents/sharedHouses/$(resource.data.houseId)));
     }
 
+    // --- Savings Goals ---
+    match /savingsGoals/{id} {
+      allow read, delete: if ownsExisting('uid');
+      allow create: if isOwnerField('uid')
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.name.size() <= 60
+                    && request.resource.data.targetAmount is number
+                    && request.resource.data.targetAmount >= 0
+                    && request.resource.data.targetAmount <= 100000000
+                    && request.resource.data.savedAmount is number
+                    && request.resource.data.savedAmount >= 0;
+      allow update: if ownsExisting('uid')
+                    && ownerUnchanged('uid')
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.name.size() <= 60
+                    && request.resource.data.targetAmount is number
+                    && request.resource.data.targetAmount >= 0
+                    && request.resource.data.savedAmount is number
+                    && request.resource.data.savedAmount >= 0;
+    }
+
     // --- Default deny ---
     match /{document=**} {
       allow read, write: if false;

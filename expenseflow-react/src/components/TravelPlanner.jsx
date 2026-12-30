@@ -13,6 +13,7 @@ import {
   IcoDocuments, IcoClothing, IcoTech, IcoToiletries, IcoHealth, IcoBoxPack,
   IcoMapPin, IcoNotepad, IcoGlobe, IcoDiamond, IcoShoe, IcoWeather,
   IcoTrophy, IcoCheckSmall, IcoArrowRight,
+  IcoTrain, IcoHotelBuilding, IcoTour,
 } from "./TravelIcons";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -94,6 +95,9 @@ const TABS = [
   { key: "travellers", label: "Travellers", color: "#7c3aed", icon: (s) => <IcoTravellers size={s} /> },
   { key: "ootd",       label: "OOTD",       color: "#db2777", icon: (s) => <IcoOOTD       size={s} /> },
   { key: "packing",    label: "Packing",    color: "#ea580c", icon: (s) => <IcoPacking    size={s} /> },
+  { key: "trains",     label: "Trains",     color: "#0891b2", icon: (s) => <IcoTrain        size={s} /> },
+  { key: "hotels",     label: "Hotels",     color: "#7c3aed", icon: (s) => <IcoHotelBuilding size={s} /> },
+  { key: "tours",      label: "Tours",      color: "#10b981", icon: (s) => <IcoTour          size={s} /> },
 ];
 
 // ── Shared modal shell ────────────────────────────────────────────────────────
@@ -547,13 +551,78 @@ function ActivityModal({ open, initial, onSave, onClose }) {
   );
 }
 
+// ── Day-by-day itinerary text parser ─────────────────────────────────────────
+function parseDayByDayText(text) {
+  const MO = { january:1,february:2,march:3,april:4,may:5,june:6,july:7,august:8,september:9,october:10,november:11,december:12 };
+
+  function to24h(str) {
+    if (!str) return "";
+    const m = str.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if (!m) return "";
+    let h = parseInt(m[1], 10);
+    if (m[3].toUpperCase() === "PM" && h !== 12) h += 12;
+    if (m[3].toUpperCase() === "AM" && h === 12) h = 0;
+    return `${String(h).padStart(2,"0")}:${m[2]}`;
+  }
+
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const entries = [];
+  let currentDate = "";
+
+  for (const line of lines) {
+    // "Day N – November 1, 2026 (Sunday)"
+    const dayHeader = line.match(/Day\s+\d+\s*[–\-]\s*([A-Za-z]+)\s+(\d{1,2}),?\s*(\d{4})/i);
+    if (dayHeader) {
+      const mo = MO[dayHeader[1].toLowerCase()];
+      if (mo) currentDate = `${dayHeader[3]}-${String(mo).padStart(2,"0")}-${dayHeader[2].padStart(2,"0")}`;
+      continue;
+    }
+
+    if (!currentDate) continue;
+
+    // Skip pure section-title lines (short, no verb, no place)
+    // e.g. "Northern Taiwan", "Taichung", "Central Taipei" — single phrase, no detail
+    if (line.split(" ").length <= 3 && !/depart|arrive|visit|explore|ride|shop|dinner|lunch|return|check|travel|collect|purchase|enjoy/i.test(line)) continue;
+
+    // Categorise
+    const lc = line.toLowerCase();
+    let category = "activity";
+    if (/depart|arrive|arrival|travel to|return to|transfer|airport|flight|ride the gondola|train/.test(lc)) category = "transport";
+    else if (/dinner|lunch|breakfast|ramen|restaurant|eat|tea shop|snack|café|cafe|coffee|ichiran|chun shui/.test(lc)) category = "food";
+    else if (/check.?in|check.?out|hotel|rest after|complete airport/.test(lc)) category = "accommodation";
+    else if (/shop|purchase|souvenir|carrefour|luggage|collect/.test(lc)) category = "other";
+
+    // Extract inline time ("11:35 PM", "3:15 AM", "2:00 AM", "5:45 AM")
+    const timeMatch = line.match(/(\d{1,2}:\d{2}\s*(?:AM|PM))/i);
+    const time = timeMatch ? to24h(timeMatch[1]) : "";
+
+    entries.push({ id: genId(), date: currentDate, time, category, activity: line, location: "", notes: "", done: false });
+  }
+
+  return entries;
+}
+
 function ItinerarySection({ itinerary, isOwner, onSave }) {
-  const [modal, setModal]       = useState(false);
-  const [editing, setEditing]   = useState(null);
-  const [delTarget, setDelTarget] = useState(null);
+  const [modal,      setModal]      = useState(false);
+  const [editing,    setEditing]    = useState(null);
+  const [delTarget,  setDelTarget]  = useState(null);
+  const [pasteOpen,  setPasteOpen]  = useState(false);
+  const [pasteText,  setPasteText]  = useState("");
+  const [pasteBusy,  setPasteBusy]  = useState(false);
 
   function openAdd()   { setEditing(null); setModal(true); }
   function openEdit(a) { setEditing(a); setModal(true); }
+
+  async function handlePasteImport() {
+    if (!pasteText.trim()) return;
+    setPasteBusy(true);
+    try {
+      const entries = parseDayByDayText(pasteText);
+      if (entries.length) await onSave([...itinerary, ...entries]);
+      setPasteOpen(false);
+      setPasteText("");
+    } finally { setPasteBusy(false); }
+  }
 
   async function handleSave(data) {
     if (editing) await onSave(itinerary.map((a) => a.id === editing.id ? { ...editing, ...data } : a));
@@ -578,7 +647,14 @@ function ItinerarySection({ itinerary, isOwner, onSave }) {
     <div>
       <SectionHeader icon={<IcoItinerary size={22} />} color="#0891b2" title="Itinerary"
         badge={itinerary.length > 0 ? `${done}/${itinerary.length} activities done` : "Plan your days"}
-        action={isOwner && <button className="btn primary" onClick={openAdd}><IconPlus size={13} /> Add activity</button>} />
+        action={isOwner && (
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn secondary" onClick={() => setPasteOpen(true)} style={{ fontSize: 12 }}>
+              📋 Paste plan
+            </button>
+            <button className="btn primary" onClick={openAdd}><IconPlus size={13} /> Add activity</button>
+          </div>
+        )} />
 
       {itinerary.length > 0 && (
         <div style={{ marginBottom: 18 }}>
@@ -604,11 +680,11 @@ function ItinerarySection({ itinerary, isOwner, onSave }) {
                 background: "linear-gradient(135deg,#0891b2,#22d3ee)", color: "#fff",
                 display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15,
               }}>
-                {new Date(date + "T00:00:00").getDate()}
+                {date ? new Date(date + "T00:00:00").getDate() : "?"}
               </div>
               <div>
                 <div style={{ fontWeight: 800, fontSize: 14 }}>
-                  {new Date(date + "T00:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+                  {date ? new Date(date + "T00:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "Date TBD"}
                 </div>
                 <div style={{ fontSize: 11, color: "var(--muted)" }}>{items.length} activit{items.length !== 1 ? "ies" : "y"}</div>
               </div>
@@ -683,9 +759,504 @@ function ItinerarySection({ itinerary, isOwner, onSave }) {
       <ActivityModal open={modal} initial={editing} onSave={handleSave}
         onClose={() => { setModal(false); setEditing(null); }} />
 
+      {/* Paste plan modal */}
+      {pasteOpen && createPortal(
+        <div className="modal open" onMouseDown={(e) => { if (e.target === e.currentTarget) { setPasteOpen(false); setPasteText(""); } }}>
+          <div className="modalbox" style={{ width: "min(620px, 100%)", maxHeight: "90vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <h2 style={{ margin: 0 }}>📋 Paste Day-by-Day Plan</h2>
+              <button onClick={() => { setPasteOpen(false); setPasteText(""); }}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4 }}>
+                <IconClose />
+              </button>
+            </div>
+            <p style={{ fontSize: 13, color: "var(--muted)", margin: "0 0 12px", lineHeight: 1.5 }}>
+              Paste your itinerary text below. Each line becomes an activity card.
+              Days are detected from <code>Day N – Month Day, Year</code> headers.
+            </p>
+            <textarea
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              rows={16}
+              placeholder={"Day 1 – November 1, 2026 (Sunday)\nDeparture from the Philippines\nDepart Manila at 11:35 PM on Cebu Pacific flight 5J310.\n\nDay 2 – November 2, 2026 (Monday)\nArrive in Taipei at 2:00 AM.\n..."}
+              style={{ width: "100%", fontFamily: "monospace", fontSize: 12, resize: "vertical" }}
+              autoFocus
+            />
+            {pasteText.trim() && (
+              <div style={{ fontSize: 12, color: "var(--accent)", marginTop: 6, fontWeight: 600 }}>
+                ~{parseDayByDayText(pasteText).length} activities detected
+              </div>
+            )}
+            <div className="modalactions">
+              <button className="btn secondary" onClick={() => { setPasteOpen(false); setPasteText(""); }}>Cancel</button>
+              <button className="btn primary" disabled={pasteBusy || !pasteText.trim()} onClick={handlePasteImport}>
+                {pasteBusy ? "Importing…" : `Import ${pasteText.trim() ? parseDayByDayText(pasteText).length : 0} activities`}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+
       <ConfirmDialog open={!!delTarget} danger title="Remove this activity?"
         message={delTarget ? `"${delTarget.activity}" will be removed from the itinerary.` : ""}
         confirmLabel="Remove" onConfirm={() => { onSave(itinerary.filter((a) => a.id !== delTarget.id)); setDelTarget(null); }}
+        onCancel={() => setDelTarget(null)} />
+    </div>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ── TRAINS ───────────────────────────────────────────────────────────────────
+// ═════════════════════════════════════════════════════════════════════════════
+
+function TrainModal({ open, initial, onSave, onClose }) {
+  const blank = {
+    passengerName: "", bookingNumber: "", trainNumber: "",
+    fromCity: "", toCity: "",
+    departureDate: "", departureTime: "", arrivalDate: "", arrivalTime: "",
+    seat: "", notes: "",
+  };
+  const [form, setForm] = useState(blank);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useMemo(() => { if (open) { setForm(initial || blank); setErr(""); } }, [open]); // eslint-disable-line
+  if (!open) return null;
+  const f = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+  async function submit() {
+    if (!form.fromCity.trim() || !form.toCity.trim()) { setErr("Fill in From and To cities."); return; }
+    setBusy(true);
+    try { await onSave(form); onClose(); } catch (er) { setErr(er.message); } finally { setBusy(false); }
+  }
+  return (
+    <ModalShell title={initial ? "Edit train booking" : "Add train booking"} onClose={onClose} wide>
+      {err && <div className="banner" style={{ marginBottom: 14 }}>{err}</div>}
+      <div className="formgrid">
+        <div className="field full"><label>Passenger Name</label>
+          <input value={form.passengerName} onChange={(e) => f("passengerName", e.target.value)} placeholder="As on booking" />
+        </div>
+        <div className="field"><label>From City</label>
+          <input value={form.fromCity} onChange={(e) => f("fromCity", e.target.value)} placeholder="Taipei" />
+        </div>
+        <div className="field"><label>To City</label>
+          <input value={form.toCity} onChange={(e) => f("toCity", e.target.value)} placeholder="Taichung" />
+        </div>
+        <div className="field"><label>Train Number</label>
+          <input value={form.trainNumber} onChange={(e) => f("trainNumber", e.target.value)} placeholder="207" />
+        </div>
+        <div className="field"><label>Booking Number</label>
+          <input value={form.bookingNumber} onChange={(e) => f("bookingNumber", e.target.value)} placeholder="D4CAZKAJ" />
+        </div>
+        <div className="field"><label>Departure Date</label>
+          <input type="date" value={form.departureDate} onChange={(e) => f("departureDate", e.target.value)} />
+        </div>
+        <div className="field"><label>Departure Time</label>
+          <input type="time" value={form.departureTime} onChange={(e) => f("departureTime", e.target.value)} />
+        </div>
+        <div className="field"><label>Arrival Date</label>
+          <input type="date" value={form.arrivalDate} onChange={(e) => f("arrivalDate", e.target.value)} />
+        </div>
+        <div className="field"><label>Arrival Time</label>
+          <input type="time" value={form.arrivalTime} onChange={(e) => f("arrivalTime", e.target.value)} />
+        </div>
+        <div className="field full"><label>Seat</label>
+          <input value={form.seat} onChange={(e) => f("seat", e.target.value)} placeholder="Car3/12B" />
+        </div>
+        <div className="field full"><label>Notes</label>
+          <textarea value={form.notes} onChange={(e) => f("notes", e.target.value)} rows={2} style={{ resize: "vertical" }} placeholder="Any extra info…" />
+        </div>
+      </div>
+      <div className="modalactions">
+        <button className="btn secondary" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={busy} onClick={submit}>
+          {busy ? "Saving…" : initial ? "Save changes" : "Add booking"}
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
+function TrainCard({ train, isOwner, onEdit, onDelete }) {
+  return (
+    <div style={{
+      background: "var(--card)", border: "1px solid var(--line)", borderRadius: 20,
+      overflow: "hidden", marginBottom: 14, boxShadow: "var(--shadow-sm)",
+      transition: "box-shadow .2s, transform .15s var(--ease)",
+    }}
+    onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "var(--shadow-md)"; e.currentTarget.style.transform = "translateY(-2px)"; }}
+    onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "var(--shadow-sm)"; e.currentTarget.style.transform = "none"; }}>
+      <div style={{ background: "linear-gradient(135deg,#0891b2,#22d3ee)", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+          <div style={{ color: "white", opacity: .9 }}><IcoTrain size={16} /></div>
+          <span style={{ color: "white", fontWeight: 800, fontSize: 11, textTransform: "uppercase", letterSpacing: ".1em" }}>
+            {train.fromCity} → {train.toCity}
+          </span>
+          {train.trainNumber && <span style={{ color: "rgba(255,255,255,.75)", fontSize: 11 }}>· Train {train.trainNumber}</span>}
+        </div>
+        {isOwner && (
+          <div style={{ display: "flex", gap: 6 }}>
+            <button onClick={onEdit} style={{ background: "rgba(255,255,255,.22)", border: "none", borderRadius: 8, cursor: "pointer", color: "white", padding: "3px 10px", fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
+              <IconEdit size={11} /> Edit
+            </button>
+            <button onClick={onDelete} style={{ background: "rgba(255,255,255,.12)", border: "none", borderRadius: 8, cursor: "pointer", color: "white", padding: "4px 8px", display: "flex", alignItems: "center" }}>
+              <IconClose size={11} />
+            </button>
+          </div>
+        )}
+      </div>
+      <div style={{ padding: "18px 24px" }}>
+        {train.passengerName && (
+          <div style={{ marginBottom: 12, fontSize: 13, fontWeight: 700, color: "var(--text)" }}>
+            👤 {train.passengerName}
+          </div>
+        )}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px,1fr))", gap: 12 }}>
+          {train.departureDate && (
+            <div>
+              <div style={labelStyle}>Departure</div>
+              <div style={valueStyle}>{fmtDateShort(train.departureDate)}</div>
+              {train.departureTime && <div style={{ fontSize: 12, fontWeight: 700, color: "#0891b2" }}>{train.departureTime}</div>}
+            </div>
+          )}
+          {train.arrivalDate && (
+            <div>
+              <div style={labelStyle}>Arrival</div>
+              <div style={valueStyle}>{fmtDateShort(train.arrivalDate)}</div>
+              {train.arrivalTime && <div style={{ fontSize: 12, fontWeight: 700, color: "#0891b2" }}>{train.arrivalTime}</div>}
+            </div>
+          )}
+          {train.seat && <div><div style={labelStyle}>Seat</div><div style={valueStyle}>{train.seat}</div></div>}
+          {train.bookingNumber && <div><div style={labelStyle}>Booking Ref</div><div style={{ ...valueStyle, letterSpacing: ".06em" }}>{train.bookingNumber}</div></div>}
+        </div>
+        {train.notes && (
+          <div style={{ marginTop: 12, padding: "10px 14px", background: "var(--accent-bg)", borderRadius: 10, fontSize: 12, color: "var(--muted)", lineHeight: 1.6 }}>
+            {train.notes}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TrainsSection({ trains, isOwner, onSave }) {
+  const [modal, setModal] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [delTarget, setDelTarget] = useState(null);
+  function openAdd() { setEditing(null); setModal(true); }
+  function openEdit(t) { setEditing(t); setModal(true); }
+  async function handleSave(data) {
+    if (editing) await onSave(trains.map((t) => t.id === editing.id ? { ...editing, ...data } : t));
+    else         await onSave([...trains, { id: genId(), ...data }]);
+  }
+  const sorted = useMemo(() => [...trains].sort((a, b) => (a.departureDate || "").localeCompare(b.departureDate || "") || (a.departureTime || "").localeCompare(b.departureTime || "")), [trains]);
+  return (
+    <div>
+      <SectionHeader icon={<IcoTrain size={22} />} color="#0891b2" title="Trains"
+        badge={`${trains.length} booking${trains.length !== 1 ? "s" : ""}`}
+        action={isOwner && <button className="btn primary" onClick={openAdd}><IconPlus size={13} /> Add booking</button>} />
+      {sorted.length === 0 ? (
+        <EmptyState icon={<IcoTrain size={36} />} color="#0891b2" heading="No train bookings yet"
+          sub="Add your rail bookings — TSHR, Shinkansen, MRT, and more." />
+      ) : (
+        <>
+          {sorted.map((t) => <TrainCard key={t.id} train={t} isOwner={isOwner} onEdit={() => openEdit(t)} onDelete={() => setDelTarget(t)} />)}
+          {isOwner && <button className="btn secondary" style={{ marginTop: 2 }} onClick={openAdd}><IconPlus size={13} /> Add another booking</button>}
+        </>
+      )}
+      <TrainModal open={modal} initial={editing} onSave={handleSave} onClose={() => { setModal(false); setEditing(null); }} />
+      <ConfirmDialog open={!!delTarget} danger title="Remove this booking?"
+        message={delTarget ? `${delTarget.fromCity} → ${delTarget.toCity} (Train ${delTarget.trainNumber || "—"}) will be removed.` : ""}
+        confirmLabel="Remove" onConfirm={() => { onSave(trains.filter((t) => t.id !== delTarget.id)); setDelTarget(null); }}
+        onCancel={() => setDelTarget(null)} />
+    </div>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ── HOTELS ───────────────────────────────────────────────────────────────────
+// ═════════════════════════════════════════════════════════════════════════════
+
+function HotelModal({ open, initial, onSave, onClose }) {
+  const blank = {
+    name: "", address: "", contactNumber: "",
+    checkIn: "", checkOut: "", roomType: "",
+    bookingRefNumber: "", referenceNumber: "", notes: "",
+  };
+  const [form, setForm] = useState(blank);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useMemo(() => { if (open) { setForm(initial || blank); setErr(""); } }, [open]); // eslint-disable-line
+  if (!open) return null;
+  const f = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+  async function submit() {
+    if (!form.name.trim()) { setErr("Hotel name is required."); return; }
+    setBusy(true);
+    try { await onSave(form); onClose(); } catch (er) { setErr(er.message); } finally { setBusy(false); }
+  }
+  return (
+    <ModalShell title={initial ? "Edit hotel" : "Add hotel"} onClose={onClose} wide>
+      {err && <div className="banner" style={{ marginBottom: 14 }}>{err}</div>}
+      <div className="formgrid">
+        <div className="field full"><label>Hotel Name</label>
+          <input autoFocus value={form.name} onChange={(e) => f("name", e.target.value)} placeholder="e.g. Rechange Hotel" required />
+        </div>
+        <div className="field full"><label>Address</label>
+          <input value={form.address} onChange={(e) => f("address", e.target.value)} placeholder="Full address" />
+        </div>
+        <div className="field"><label>Contact Number</label>
+          <input value={form.contactNumber} onChange={(e) => f("contactNumber", e.target.value)} placeholder="+886 2 2311 6388" />
+        </div>
+        <div className="field"><label>Room Type</label>
+          <input value={form.roomType} onChange={(e) => f("roomType", e.target.value)} placeholder="Standard Double Room" />
+        </div>
+        <div className="field"><label>Check-in Date</label>
+          <input type="date" value={form.checkIn} onChange={(e) => f("checkIn", e.target.value)} />
+        </div>
+        <div className="field"><label>Check-out Date</label>
+          <input type="date" value={form.checkOut} onChange={(e) => f("checkOut", e.target.value)} />
+        </div>
+        <div className="field"><label>Booking Reference No.</label>
+          <input value={form.bookingRefNumber} onChange={(e) => f("bookingRefNumber", e.target.value)} placeholder="2001785492237837" />
+        </div>
+        <div className="field"><label>Reference Number</label>
+          <input value={form.referenceNumber} onChange={(e) => f("referenceNumber", e.target.value)} placeholder="1755798712" />
+        </div>
+        <div className="field full"><label>Notes</label>
+          <textarea value={form.notes} onChange={(e) => f("notes", e.target.value)} rows={2} style={{ resize: "vertical" }} placeholder="Amenities, special requests, directions…" />
+        </div>
+      </div>
+      <div className="modalactions">
+        <button className="btn secondary" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={busy} onClick={submit}>
+          {busy ? "Saving…" : initial ? "Save changes" : "Add hotel"}
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
+function HotelCard({ hotel, isOwner, onEdit, onDelete }) {
+  const nights = hotel.checkIn && hotel.checkOut
+    ? Math.round((new Date(hotel.checkOut) - new Date(hotel.checkIn)) / 86400000)
+    : null;
+  return (
+    <div style={{
+      background: "var(--card)", border: "1px solid var(--line)", borderRadius: 20,
+      overflow: "hidden", marginBottom: 14, boxShadow: "var(--shadow-sm)",
+      transition: "box-shadow .2s, transform .15s var(--ease)",
+    }}
+    onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "var(--shadow-md)"; e.currentTarget.style.transform = "translateY(-2px)"; }}
+    onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "var(--shadow-sm)"; e.currentTarget.style.transform = "none"; }}>
+      <div style={{ background: "linear-gradient(135deg,#7c3aed,#a78bfa)", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+          <div style={{ color: "white", opacity: .9 }}><IcoHotelBuilding size={16} /></div>
+          <span style={{ color: "white", fontWeight: 800, fontSize: 13 }}>{hotel.name}</span>
+          {nights !== null && <span style={{ color: "rgba(255,255,255,.75)", fontSize: 11 }}>· {nights} night{nights !== 1 ? "s" : ""}</span>}
+        </div>
+        {isOwner && (
+          <div style={{ display: "flex", gap: 6 }}>
+            <button onClick={onEdit} style={{ background: "rgba(255,255,255,.22)", border: "none", borderRadius: 8, cursor: "pointer", color: "white", padding: "3px 10px", fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
+              <IconEdit size={11} /> Edit
+            </button>
+            <button onClick={onDelete} style={{ background: "rgba(255,255,255,.12)", border: "none", borderRadius: 8, cursor: "pointer", color: "white", padding: "4px 8px", display: "flex", alignItems: "center" }}>
+              <IconClose size={11} />
+            </button>
+          </div>
+        )}
+      </div>
+      <div style={{ padding: "18px 24px" }}>
+        {hotel.address && (
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 6, marginBottom: 14, fontSize: 12, color: "var(--muted)", lineHeight: 1.5 }}>
+            <IcoMapPin size={13} style={{ flexShrink: 0, marginTop: 1 }} /> {hotel.address}
+          </div>
+        )}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px,1fr))", gap: 12 }}>
+          {hotel.checkIn  && <div><div style={labelStyle}>Check-in</div><div style={valueStyle}>{fmtDateShort(hotel.checkIn)}</div></div>}
+          {hotel.checkOut && <div><div style={labelStyle}>Check-out</div><div style={valueStyle}>{fmtDateShort(hotel.checkOut)}</div></div>}
+          {hotel.roomType && <div><div style={labelStyle}>Room Type</div><div style={valueStyle}>{hotel.roomType}</div></div>}
+          {hotel.contactNumber && <div><div style={labelStyle}>Contact</div><div style={{ ...valueStyle, fontSize: 12 }}>{hotel.contactNumber}</div></div>}
+          {hotel.bookingRefNumber && <div><div style={labelStyle}>Booking Ref</div><div style={{ ...valueStyle, fontSize: 11, letterSpacing: ".04em" }}>{hotel.bookingRefNumber}</div></div>}
+          {hotel.referenceNumber && <div><div style={labelStyle}>Ref No.</div><div style={{ ...valueStyle, fontSize: 12 }}>{hotel.referenceNumber}</div></div>}
+        </div>
+        {hotel.notes && (
+          <div style={{ marginTop: 12, padding: "10px 14px", background: "var(--accent-bg)", borderRadius: 10, fontSize: 12, color: "var(--muted)", lineHeight: 1.6 }}>
+            {hotel.notes}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HotelsSection({ hotels, isOwner, onSave }) {
+  const [modal, setModal] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [delTarget, setDelTarget] = useState(null);
+  function openAdd() { setEditing(null); setModal(true); }
+  function openEdit(h) { setEditing(h); setModal(true); }
+  async function handleSave(data) {
+    if (editing) await onSave(hotels.map((h) => h.id === editing.id ? { ...editing, ...data } : h));
+    else         await onSave([...hotels, { id: genId(), ...data }]);
+  }
+  return (
+    <div>
+      <SectionHeader icon={<IcoHotelBuilding size={22} />} color="#7c3aed" title="Hotels"
+        badge={`${hotels.length} hotel${hotels.length !== 1 ? "s" : ""}`}
+        action={isOwner && <button className="btn primary" onClick={openAdd}><IconPlus size={13} /> Add hotel</button>} />
+      {hotels.length === 0 ? (
+        <EmptyState icon={<IcoHotelBuilding size={36} />} color="#7c3aed" heading="No hotels yet"
+          sub="Add your accommodation details — name, address, check-in and check-out dates." />
+      ) : (
+        <>
+          {hotels.map((h) => <HotelCard key={h.id} hotel={h} isOwner={isOwner} onEdit={() => openEdit(h)} onDelete={() => setDelTarget(h)} />)}
+          {isOwner && <button className="btn secondary" style={{ marginTop: 2 }} onClick={openAdd}><IconPlus size={13} /> Add another hotel</button>}
+        </>
+      )}
+      <HotelModal open={modal} initial={editing} onSave={handleSave} onClose={() => { setModal(false); setEditing(null); }} />
+      <ConfirmDialog open={!!delTarget} danger title="Remove this hotel?"
+        message={delTarget ? `"${delTarget.name}" will be removed.` : ""}
+        confirmLabel="Remove" onConfirm={() => { onSave(hotels.filter((h) => h.id !== delTarget.id)); setDelTarget(null); }}
+        onCancel={() => setDelTarget(null)} />
+    </div>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ── TOURS ────────────────────────────────────────────────────────────────────
+// ═════════════════════════════════════════════════════════════════════════════
+
+function TourModal({ open, initial, onSave, onClose }) {
+  const blank = {
+    operator: "", meetingPlace: "", date: "",
+    meetingTime: "", departureTime: "", arrivalTime: "",
+    placesToVisit: "", notes: "",
+  };
+  const [form, setForm] = useState(blank);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useMemo(() => { if (open) { setForm(initial || blank); setErr(""); } }, [open]); // eslint-disable-line
+  if (!open) return null;
+  const f = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+  async function submit() {
+    if (!form.operator.trim()) { setErr("Tour operator name is required."); return; }
+    setBusy(true);
+    try { await onSave(form); onClose(); } catch (er) { setErr(er.message); } finally { setBusy(false); }
+  }
+  return (
+    <ModalShell title={initial ? "Edit tour" : "Add tour"} onClose={onClose} wide>
+      {err && <div className="banner" style={{ marginBottom: 14 }}>{err}</div>}
+      <div className="formgrid">
+        <div className="field full"><label>Tour Operator</label>
+          <input autoFocus value={form.operator} onChange={(e) => f("operator", e.target.value)} placeholder="e.g. MyProGuide Taiwan" required />
+        </div>
+        <div className="field"><label>Tour Date</label>
+          <input type="date" value={form.date} onChange={(e) => f("date", e.target.value)} />
+        </div>
+        <div className="field"><label>Meeting Place</label>
+          <input value={form.meetingPlace} onChange={(e) => f("meetingPlace", e.target.value)} placeholder="e.g. Taipei Main Station (Gate 3)" />
+        </div>
+        <div className="field"><label>Meeting Time</label>
+          <input type="time" value={form.meetingTime} onChange={(e) => f("meetingTime", e.target.value)} />
+        </div>
+        <div className="field"><label>Departure Time</label>
+          <input type="time" value={form.departureTime} onChange={(e) => f("departureTime", e.target.value)} />
+        </div>
+        <div className="field"><label>Arrival / End Time</label>
+          <input type="time" value={form.arrivalTime} onChange={(e) => f("arrivalTime", e.target.value)} />
+        </div>
+        <div className="field full"><label>Places to Visit</label>
+          <input value={form.placesToVisit} onChange={(e) => f("placesToVisit", e.target.value)} placeholder="e.g. Yehliu, Shifen, Jiufen" />
+        </div>
+        <div className="field full"><label>Notes</label>
+          <textarea value={form.notes} onChange={(e) => f("notes", e.target.value)} rows={2} style={{ resize: "vertical" }} placeholder="Inclusions, what to bring, payment details…" />
+        </div>
+      </div>
+      <div className="modalactions">
+        <button className="btn secondary" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={busy} onClick={submit}>
+          {busy ? "Saving…" : initial ? "Save changes" : "Add tour"}
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
+function TourCard({ tour, isOwner, onEdit, onDelete }) {
+  return (
+    <div style={{
+      background: "var(--card)", border: "1px solid var(--line)", borderRadius: 20,
+      overflow: "hidden", marginBottom: 14, boxShadow: "var(--shadow-sm)",
+      transition: "box-shadow .2s, transform .15s var(--ease)",
+    }}
+    onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "var(--shadow-md)"; e.currentTarget.style.transform = "translateY(-2px)"; }}
+    onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "var(--shadow-sm)"; e.currentTarget.style.transform = "none"; }}>
+      <div style={{ background: "linear-gradient(135deg,#059669,#34d399)", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+          <div style={{ color: "white", opacity: .9 }}><IcoTour size={16} /></div>
+          <span style={{ color: "white", fontWeight: 800, fontSize: 13 }}>{tour.operator}</span>
+          {tour.date && <span style={{ color: "rgba(255,255,255,.75)", fontSize: 11 }}>· {fmtDateShort(tour.date)}</span>}
+        </div>
+        {isOwner && (
+          <div style={{ display: "flex", gap: 6 }}>
+            <button onClick={onEdit} style={{ background: "rgba(255,255,255,.22)", border: "none", borderRadius: 8, cursor: "pointer", color: "white", padding: "3px 10px", fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
+              <IconEdit size={11} /> Edit
+            </button>
+            <button onClick={onDelete} style={{ background: "rgba(255,255,255,.12)", border: "none", borderRadius: 8, cursor: "pointer", color: "white", padding: "4px 8px", display: "flex", alignItems: "center" }}>
+              <IconClose size={11} />
+            </button>
+          </div>
+        )}
+      </div>
+      <div style={{ padding: "18px 24px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px,1fr))", gap: 12, marginBottom: 12 }}>
+          {tour.meetingPlace && <div style={{ gridColumn: "1 / -1" }}><div style={labelStyle}>Meeting Place</div><div style={valueStyle}>{tour.meetingPlace}</div></div>}
+          {tour.meetingTime  && <div><div style={labelStyle}>Meeting Time</div><div style={{ ...valueStyle, color: "#059669" }}>{tour.meetingTime}</div></div>}
+          {tour.departureTime && <div><div style={labelStyle}>Departure</div><div style={{ ...valueStyle, color: "#059669" }}>{tour.departureTime}</div></div>}
+          {tour.arrivalTime  && <div><div style={labelStyle}>End Time</div><div style={{ ...valueStyle, color: "#059669" }}>{tour.arrivalTime}</div></div>}
+        </div>
+        {tour.placesToVisit && (
+          <div style={{ padding: "10px 14px", background: "#ecfdf5", borderRadius: 10, fontSize: 12, color: "#065f46", lineHeight: 1.6, marginBottom: tour.notes ? 10 : 0 }}>
+            📍 <strong>Places:</strong> {tour.placesToVisit}
+          </div>
+        )}
+        {tour.notes && (
+          <div style={{ padding: "10px 14px", background: "var(--accent-bg)", borderRadius: 10, fontSize: 12, color: "var(--muted)", lineHeight: 1.6 }}>
+            {tour.notes}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ToursSection({ tours, isOwner, onSave }) {
+  const [modal, setModal] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [delTarget, setDelTarget] = useState(null);
+  function openAdd() { setEditing(null); setModal(true); }
+  function openEdit(t) { setEditing(t); setModal(true); }
+  async function handleSave(data) {
+    if (editing) await onSave(tours.map((t) => t.id === editing.id ? { ...editing, ...data } : t));
+    else         await onSave([...tours, { id: genId(), ...data }]);
+  }
+  return (
+    <div>
+      <SectionHeader icon={<IcoTour size={22} />} color="#059669" title="Tours"
+        badge={`${tours.length} tour${tours.length !== 1 ? "s" : ""}`}
+        action={isOwner && <button className="btn primary" onClick={openAdd}><IconPlus size={13} /> Add tour</button>} />
+      {tours.length === 0 ? (
+        <EmptyState icon={<IcoTour size={36} />} color="#059669" heading="No tours yet"
+          sub="Add day tours, guided trips, or group excursions." />
+      ) : (
+        <>
+          {tours.map((t) => <TourCard key={t.id} tour={t} isOwner={isOwner} onEdit={() => openEdit(t)} onDelete={() => setDelTarget(t)} />)}
+          {isOwner && <button className="btn secondary" style={{ marginTop: 2 }} onClick={openAdd}><IconPlus size={13} /> Add another tour</button>}
+        </>
+      )}
+      <TourModal open={modal} initial={editing} onSave={handleSave} onClose={() => { setModal(false); setEditing(null); }} />
+      <ConfirmDialog open={!!delTarget} danger title="Remove this tour?"
+        message={delTarget ? `"${delTarget.operator}" tour will be removed.` : ""}
+        confirmLabel="Remove" onConfirm={() => { onSave(tours.filter((t) => t.id !== delTarget.id)); setDelTarget(null); }}
         onCancel={() => setDelTarget(null)} />
     </div>
   );
@@ -698,6 +1269,7 @@ function ItinerarySection({ itinerary, isOwner, onSave }) {
 function TravellerModal({ open, initial, onSave, onClose }) {
   const blank = {
     fullName: "", nationality: "", dateOfBirth: "", passportNumber: "", passportExpiry: "",
+    mobileNumber: "",
     emergencyName: "", emergencyPhone: "", emergencyRelation: "", insurancePolicy: "", notes: "",
   };
   const [form, setForm] = useState(blank);
@@ -730,6 +1302,9 @@ function TravellerModal({ open, initial, onSave, onClose }) {
         </div>
         <div className="field"><label>Date of birth</label>
           <input type="date" value={form.dateOfBirth} onChange={(e) => f("dateOfBirth", e.target.value)} />
+        </div>
+        <div className="field"><label>Mobile Number</label>
+          <input value={form.mobileNumber ?? ""} onChange={(e) => f("mobileNumber", e.target.value)} placeholder="+63 9XX XXX XXXX" />
         </div>
       </div>
       <div style={sectionLabel}>Passport / travel document</div>
@@ -798,6 +1373,11 @@ function TravellerCard({ traveller, isOwner, onEdit, onDelete }) {
           {traveller.nationality && (
             <div style={{ fontSize: 12, color: "rgba(255,255,255,.75)", marginTop: 3, display: "flex", alignItems: "center", gap: 5 }}>
               <IcoGlobe size={13} /> {traveller.nationality}
+            </div>
+          )}
+          {traveller.mobileNumber && (
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,.75)", marginTop: 2 }}>
+              📱 {traveller.mobileNumber}
             </div>
           )}
         </div>
@@ -978,13 +1558,122 @@ function OOTDModal({ open, initial, onSave, onClose }) {
   );
 }
 
+// ── OOTD table parser (tab-separated spreadsheet format) ─────────────────────
+// Columns = days (Day 0 … Day N), rows = clothing fields per person.
+// startDate = ISO date for Day 0 (the check-in / departure day).
+function parseOOTDTable(text, startDate) {
+  if (!startDate) return [];
+
+  // Auto-detect delimiter: tab or 2+ consecutive spaces (handles copy-paste from chat)
+  function splitRow(line) {
+    if (line.includes("\t")) return line.split("\t").map((c) => c.trim());
+    return line.split(/[ ]{2,}/).map((c) => c.trim());
+  }
+
+  const rows = text.split("\n")
+    .map(splitRow)
+    .filter((r) => r.some((c) => c));
+
+  // Find "Place" row to know how many days there are
+  const placeRow = rows.find((r) => r[0].toLowerCase() === "place");
+  if (!placeRow) return [];
+  const numDays = placeRow.length - 1;
+  const places  = placeRow.slice(1);
+
+  // Themes
+  const themeRow = rows.find((r) => r[0].toLowerCase() === "theme") || [];
+  const themes   = themeRow.slice(1);
+
+  // Build date list from startDate
+  const dates = [];
+  for (let i = 0; i < numDays; i++) {
+    const d = new Date(startDate + "T00:00:00");
+    d.setDate(d.getDate() + i);
+    dates.push(d.toISOString().slice(0, 10));
+  }
+
+  const entries  = [];
+  const SKIP     = new Set(["place","theme","outside","inside",""]);
+  const CLOTHING = ["top","jacket","bottom","shoes","bag"];
+
+  let person = null;
+  let data   = {};
+
+  function flush() {
+    if (!person) return;
+    for (let d = 0; d < numDays; d++) {
+      const top    = data.top?.[d]    || "";
+      const jacket = data.jacket?.[d] || "";
+      const bottom = data.bottom?.[d] || "";
+      const shoes  = data.shoes?.[d]  || "";
+      const bag    = data.bag?.[d]    || "";
+
+      const outfitParts = [];
+      if (top    && top    !== "-") outfitParts.push(`Top: ${top}`);
+      if (jacket && jacket !== "-") outfitParts.push(`Jacket: ${jacket}`);
+      if (bottom && bottom !== "-") outfitParts.push(`Bottom: ${bottom}`);
+
+      entries.push({
+        id:          genId(),
+        date:        dates[d] || "",
+        mood:        "casual",
+        outfit:      outfitParts.join(" · ") || "—",
+        accessories: bag   !== "-" ? bag   : "",
+        shoes:       shoes !== "-" ? shoes : "",
+        weather:     "",
+        notes:       [`Day ${d}`, person, places[d], themes[d] ? `Theme: ${themes[d]}` : ""].filter(Boolean).join(" · "),
+      });
+    }
+    person = null;
+    data   = {};
+  }
+
+  for (const row of rows) {
+    const label     = (row[0] || "").toLowerCase().trim();
+    const firstWord = label.split(/\s/)[0];
+
+    // Skip header / separator rows and "Day N" lines
+    if (SKIP.has(label) || /^day\s*\d/.test(label)) continue;
+
+    // Person header — match first word
+    if (firstWord === "paul")    { flush(); person = "Paul";    data = {}; continue; }
+    if (firstWord === "lorelee") { flush(); person = "Lorelee"; data = {}; continue; }
+
+    // Clothing rows
+    if (CLOTHING.includes(label) && person) {
+      const vals = row.slice(1);
+      // Pad to numDays so trailing empty cells never get dropped
+      while (vals.length < numDays) vals.push("-");
+      data[label] = vals.map((v) => v.trim() || "-");
+    }
+  }
+  flush();
+
+  return entries;
+}
+
 function OOTDSection({ ootd, isOwner, onSave }) {
-  const [modal, setModal]       = useState(false);
-  const [editing, setEditing]   = useState(null);
+  const [modal,     setModal]     = useState(false);
+  const [editing,   setEditing]   = useState(null);
   const [delTarget, setDelTarget] = useState(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteDate, setPasteDate] = useState("");
+  const [pasteBusy, setPasteBusy] = useState(false);
 
   function openAdd()   { setEditing(null); setModal(true); }
   function openEdit(o) { setEditing(o); setModal(true); }
+
+  async function handleOOTDPaste() {
+    if (!pasteText.trim() || !pasteDate) return;
+    setPasteBusy(true);
+    try {
+      const entries = parseOOTDTable(pasteText, pasteDate);
+      if (entries.length) await onSave([...ootd, ...entries]);
+      setPasteOpen(false);
+      setPasteText("");
+    } finally { setPasteBusy(false); }
+  }
 
   async function handleSave(data) {
     if (editing) await onSave(ootd.map((o) => o.id === editing.id ? { ...editing, ...data } : o));
@@ -997,7 +1686,14 @@ function OOTDSection({ ootd, isOwner, onSave }) {
     <div>
       <SectionHeader icon={<IcoOOTD size={22} />} color="#db2777" title="OOTD Planner"
         badge={`${ootd.length} outfit${ootd.length !== 1 ? "s" : ""} planned`}
-        action={isOwner && <button className="btn primary" onClick={openAdd}><IconPlus size={13} /> Add OOTD</button>} />
+        action={isOwner && (
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn secondary" onClick={() => setPasteOpen(true)} style={{ fontSize: 12 }}>
+              📋 Paste outfits
+            </button>
+            <button className="btn primary" onClick={openAdd}><IconPlus size={13} /> Add OOTD</button>
+          </div>
+        )} />
 
       {sorted.length === 0 ? (
         <EmptyState icon={<IcoOOTD size={36} />} color="#db2777" heading="No outfits planned yet"
@@ -1072,6 +1768,56 @@ function OOTDSection({ ootd, isOwner, onSave }) {
 
       <OOTDModal open={modal} initial={editing} onSave={handleSave}
         onClose={() => { setModal(false); setEditing(null); }} />
+
+      {/* Paste outfits modal */}
+      {pasteOpen && createPortal(
+        <div className="modal open" onMouseDown={(e) => { if (e.target === e.currentTarget) { setPasteOpen(false); setPasteText(""); } }}>
+          <div className="modalbox" style={{ width: "min(640px, 100%)", maxHeight: "90vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <h2 style={{ margin: 0 }}>👗 Paste OOTD Table</h2>
+              <button onClick={() => { setPasteOpen(false); setPasteText(""); }}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4 }}>
+                <IconClose />
+              </button>
+            </div>
+            <p style={{ fontSize: 13, color: "var(--muted)", margin: "0 0 14px", lineHeight: 1.5 }}>
+              Copy your outfit table from a spreadsheet (tab-separated) and paste below.
+              Columns = days, rows = clothing items. Person names (<strong>Paul</strong>, <strong>Lorelee</strong>) mark separate sections.
+            </p>
+            <div className="formgrid">
+              <div className="field full">
+                <label>Day 0 date (departure / check-in day)</label>
+                <input type="date" value={pasteDate} onChange={(e) => setPasteDate(e.target.value)} />
+              </div>
+              <div className="field full">
+                <label>Outfit table (paste from spreadsheet)</label>
+                <textarea
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  rows={14}
+                  style={{ fontFamily: "monospace", fontSize: 11, resize: "vertical", width: "100%" }}
+                  placeholder={"Place\tAirport\tCentral Taipei\t...\nTheme\tBlack, Gray\tWhite, Blue\t...\nPaul\nTop\tBlack Penshoppe Polo\tWhite Uniqlo Shirt\t...\nBottom\tDark Gray Penshoppe Pants\t..."}
+                  autoFocus
+                />
+              </div>
+            </div>
+            {pasteText.trim() && pasteDate && (
+              <div style={{ fontSize: 12, color: "var(--accent)", marginTop: 6, fontWeight: 600 }}>
+                {parseOOTDTable(pasteText, pasteDate).length} outfit entries detected
+              </div>
+            )}
+            <div className="modalactions">
+              <button className="btn secondary" onClick={() => { setPasteOpen(false); setPasteText(""); }}>Cancel</button>
+              <button className="btn primary"
+                disabled={pasteBusy || !pasteText.trim() || !pasteDate}
+                onClick={handleOOTDPaste}>
+                {pasteBusy ? "Importing…" : `Import ${pasteDate && pasteText.trim() ? parseOOTDTable(pasteText, pasteDate).length : 0} outfits`}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
 
       <ConfirmDialog open={!!delTarget} danger title="Remove this OOTD?"
         message={delTarget ? `The outfit planned for ${fmtDate(delTarget.date)} will be removed.` : ""}
@@ -1254,21 +2000,302 @@ function PackingSection({ reminders, isOwner, onSave }) {
 // ── Main TravelPlanner component ──────────────────────────────────────────────
 // ═════════════════════════════════════════════════════════════════════════════
 
+// ── CSV parser for the custom travel info format ──────────────────────────────
+function parseTravelCSV(csvText) {
+  // ── Proper quoted-CSV line parser (handles commas inside "…") ──
+  function parseCSVLine(line) {
+    const cells = [];
+    let inQuote = false, cell = "";
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuote && line[i + 1] === '"') { cell += '"'; i++; }
+        else { inQuote = !inQuote; }
+      } else if (ch === "," && !inQuote) { cells.push(cell.trim()); cell = ""; }
+      else { cell += ch; }
+    }
+    cells.push(cell.trim());
+    return cells;
+  }
+
+  const lines  = csvText.split(/\r?\n/).map(parseCSVLine);
+  const result = { flights: [], travellers: [], trains: [], hotels: [], tours: [], itinerary: [], ootd: [] };
+
+  const MONTHS = { jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12 };
+
+  function toISO(str) {
+    if (!str) return "";
+    str = str.trim().replace(/\(.*?\)/g, "").trim();
+    // "01 Nov 2026"
+    const m1 = str.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/);
+    if (m1) { const mo = MONTHS[m1[2].toLowerCase().slice(0,3)]; if (mo) return `${m1[3]}-${String(mo).padStart(2,"0")}-${m1[1].padStart(2,"0")}`; }
+    // "November 1, 2026"
+    const m2 = str.match(/([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})/);
+    if (m2) { const mo = MONTHS[m2[1].toLowerCase().slice(0,3)]; if (mo) return `${m2[3]}-${String(mo).padStart(2,"0")}-${m2[2].padStart(2,"0")}`; }
+    // "12/10/1998" MM/DD/YYYY
+    const m3 = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m3) return `${m3[3]}-${m3[1].padStart(2,"0")}-${m3[2].padStart(2,"0")}`;
+    return "";
+  }
+
+  function to24(str) {
+    if (!str) return "";
+    str = str.trim();
+    // "11:35 PM" / "3:15 AM"
+    const m1 = str.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (m1) {
+      let h = parseInt(m1[1], 10);
+      if (m1[3].toUpperCase() === "PM" && h !== 12) h += 12;
+      if (m1[3].toUpperCase() === "AM" && h === 12) h = 0;
+      return `${String(h).padStart(2,"0")}:${m1[2]}`;
+    }
+    // "9.46" TSHR dot notation
+    const m2 = str.match(/^(\d{1,2})\.(\d{2})$/);
+    if (m2) return `${m2[1].padStart(2,"0")}:${m2[2]}`;
+    // "5:39" plain
+    const m3 = str.match(/^(\d{1,2}):(\d{2})$/);
+    if (m3) return `${m3[1].padStart(2,"0")}:${m3[2]}`;
+    return str;
+  }
+
+  let section = "";
+  let outFlight = {}, retFlight = {};
+  const travMap   = {}; // keyed by name — deduplicates
+  const leftTrain  = []; // Taipei → Taichung, one entry per passenger
+  const rightTrain = []; // Taichung → Taipei, one entry per passenger
+  let tshrIdx = -1;
+  let hotelData = {}, tourData = {};
+
+  const TRAV_SKIP = new Set(["name","details","detail","birthday","passport no.","mobile number",""]);
+
+  for (let i = 0; i < lines.length; i++) {
+    const row = lines[i];
+    const c1  = (row[1]  || "").trim();
+    const c2  = (row[2]  || "").trim();
+    const c5  = (row[5]  || "").trim();
+    const lbl = c1.toLowerCase();
+    const rowStr = row.join(",").toLowerCase();
+
+    // ── Section detection ──
+    if (rowStr.includes("flight information")) { section = "flight"; continue; }
+    if (rowStr.includes("tshr information"))   { section = "tshr";   tshrIdx = -1; continue; }
+    if (rowStr.includes("hotel information"))  { section = "hotel";  continue; }
+    if (rowStr.includes("tour information"))   { section = "tour";   continue; }
+
+    // ── Traveller side-columns (cols 7–10) — always process, before any skips ──
+    const tName = (row[7] || "").trim();
+    if (tName && !TRAV_SKIP.has(tName.toLowerCase()) && !travMap[tName]) {
+      travMap[tName] = {
+        id: genId(), fullName: tName,
+        dateOfBirth:    toISO((row[8]  || "").trim()),
+        passportNumber: (row[9]  || "").trim(),
+        mobileNumber:   (row[10] || "").trim(),
+        nationality:    "Filipino",
+      };
+    }
+
+    // ── Skip pure header / separator rows ──
+    if (!c1 && !c2) continue;
+    if (lbl === "detail" || lbl === "mnl - tpe" || lbl === "tpe - mnl") continue;
+    if (lbl === "taipei - taichung" || (c1.toLowerCase().includes("taipei") && c1.toLowerCase().includes("taichung"))) continue;
+
+    // ── FLIGHTS ──
+    if (section === "flight") {
+      if (lbl === "passenger name"       && !outFlight.passengerName) { outFlight.passengerName = c2; retFlight.passengerName = c5; }
+      if (lbl === "airline"              && !outFlight.airline)        { outFlight.airline = c2;       retFlight.airline = c5; }
+      if (lbl === "booking number (pnr)" && !outFlight.bookingRef)     { outFlight.bookingRef = c2;    retFlight.bookingRef = c5; }
+      if (lbl === "flight number"        && !outFlight.flightNumber)   { outFlight.flightNumber = c2;  retFlight.flightNumber = c5; }
+      if (lbl === "from"                 && !outFlight.departureCity)  { outFlight.departureCity = c2; retFlight.departureCity = c5; }
+      if (lbl === "to"                   && !outFlight.arrivalCity)    { outFlight.arrivalCity = c2;   retFlight.arrivalCity = c5; }
+      if (lbl === "departure date"       && !outFlight.departureDate)  { outFlight.departureDate = toISO(c2); retFlight.departureDate = toISO(c5); }
+      if (lbl === "departure time"       && !outFlight.departureTime)  { outFlight.departureTime = to24(c2);  retFlight.departureTime = to24(c5); }
+      if (lbl === "arrival date"         && !outFlight.arrivalDate)    { outFlight.arrivalDate = toISO(c2);   retFlight.arrivalDate = toISO(c5); }
+      if (lbl === "arrival time"         && !outFlight.arrivalTime)    { outFlight.arrivalTime = to24(c2);    retFlight.arrivalTime = to24(c5); }
+      if (lbl === "seat"                 && !outFlight.seat)           { outFlight.seat = c2;          retFlight.seat = c5; }
+      if (lbl === "baggage"              && !outFlight.baggage)        { outFlight.baggage = c2;       retFlight.baggage = c5; }
+    }
+
+    // ── TSHR — 2 passengers × 2 directions = 4 entries ──
+    // c2 = Taipei→Taichung column, c5 = Taichung→Taipei column
+    if (section === "tshr") {
+      if (lbl === "passenger name") {
+        tshrIdx++;
+        leftTrain[tshrIdx]  = { id: genId(), fromCity: "Taipei",   toCity: "Taichung", passengerName: c2 };
+        rightTrain[tshrIdx] = { id: genId(), fromCity: "Taichung", toCity: "Taipei",   passengerName: c5 };
+      } else if (tshrIdx >= 0 && leftTrain[tshrIdx]) {
+        const lt = leftTrain[tshrIdx], rt = rightTrain[tshrIdx];
+        if (lbl === "booking number") { lt.bookingNumber = c2; rt.bookingNumber = c5; }
+        if (lbl === "train number")   { lt.trainNumber   = c2; rt.trainNumber   = c5; }
+        if (lbl === "departure date") { lt.departureDate = toISO(c2); rt.departureDate = toISO(c5); }
+        if (lbl === "departure time") { lt.departureTime = to24(c2);  rt.departureTime = to24(c5); }
+        if (lbl === "seat")           { lt.seat = c2; rt.seat = c5; }
+      }
+    }
+
+    // ── HOTEL ──
+    if (section === "hotel") {
+      if (lbl === "name")                     hotelData.name             = c2;
+      if (lbl === "address")                  hotelData.address          = c2;
+      if (lbl === "contact number")           hotelData.contactNumber    = c2;
+      if (lbl === "arrival")                  hotelData.checkIn          = toISO(c2);
+      if (lbl === "departure")                hotelData.checkOut         = toISO(c2);
+      if (lbl === "room type")                hotelData.roomType         = c2;
+      if (lbl === "booking reference number") hotelData.bookingRefNumber = c2;
+      if (lbl === "reference number")         hotelData.referenceNumber  = c2;
+    }
+
+    // ── TOUR ──
+    if (section === "tour") {
+      if (lbl === "name")            tourData.operator      = c2;
+      if (lbl === "meeting place")   tourData.meetingPlace  = c2;
+      if (lbl === "meeting time")    tourData.meetingTime   = to24(c2);
+      if (lbl === "departure time")  tourData.departureTime = to24(c2);
+      if (lbl === "arrival time")    tourData.arrivalTime   = to24(c2);
+      if (lbl === "places to visit") tourData.placesToVisit = c2;
+    }
+  }
+
+  // ── Build results ──
+  if (outFlight.departureDate) result.flights.push({ id: genId(), type: "outbound", departureAirport: "MNL", arrivalAirport: "TPE", departureCity: outFlight.departureCity || "Manila", arrivalCity: outFlight.arrivalCity || "Taipei",  ...outFlight });
+  if (retFlight.departureDate) result.flights.push({ id: genId(), type: "return",   departureAirport: "TPE", arrivalAirport: "MNL", departureCity: retFlight.departureCity || "Taipei", arrivalCity: retFlight.arrivalCity  || "Manila", ...retFlight });
+
+  result.travellers = Object.values(travMap);
+  result.trains     = [...leftTrain, ...rightTrain].filter(Boolean);
+  if (hotelData.name)    result.hotels.push({ id: genId(), ...hotelData });
+  if (tourData.operator) result.tours.push({ id: genId(), ...tourData });
+
+  // ── Auto-populate itinerary ──────────────────────────────────────────────
+  // Hotel check-in
+  if (hotelData.name && hotelData.checkIn) {
+    result.itinerary.push({ id: genId(), date: hotelData.checkIn, time: "", category: "accommodation",
+      activity: `Check in — ${hotelData.name}`, location: hotelData.address || "",
+      notes: hotelData.roomType ? `Room: ${hotelData.roomType}` : "", done: false });
+  }
+  // Hotel check-out
+  if (hotelData.name && hotelData.checkOut) {
+    result.itinerary.push({ id: genId(), date: hotelData.checkOut, time: "", category: "accommodation",
+      activity: `Check out — ${hotelData.name}`, location: hotelData.address || "",
+      notes: "", done: false });
+  }
+  // Train journeys — one itinerary entry per unique date + route (not per passenger)
+  const seenRoutes = new Set();
+  [...leftTrain, ...rightTrain].filter(Boolean).forEach((t) => {
+    const key = `${t.departureDate}-${t.fromCity}-${t.toCity}`;
+    if (!seenRoutes.has(key)) {
+      seenRoutes.add(key);
+      result.itinerary.push({ id: genId(), date: t.departureDate || "", time: t.departureTime || "",
+        category: "transport", activity: `Train: ${t.fromCity} → ${t.toCity}`,
+        location: t.fromCity, notes: t.trainNumber ? `Train ${t.trainNumber}` : "", done: false });
+    }
+  });
+  // Tour (date not in CSV — user can fill it in)
+  if (tourData.operator) {
+    result.itinerary.push({ id: genId(), date: "", time: tourData.meetingTime || "",
+      category: "activity", activity: tourData.operator,
+      location: tourData.meetingPlace || "",
+      notes: tourData.placesToVisit ? `Places: ${tourData.placesToVisit}` : "", done: false });
+  }
+
+  // ── Auto-populate OOTD (one entry per trip day) ──────────────────────────
+  if (hotelData.checkIn && hotelData.checkOut) {
+    // Build a lookup: date → activity label
+    const dayEvents = {};
+    if (hotelData.checkIn)  dayEvents[hotelData.checkIn]  = (dayEvents[hotelData.checkIn]  || []).concat("Hotel check-in");
+    if (hotelData.checkOut) dayEvents[hotelData.checkOut] = (dayEvents[hotelData.checkOut] || []).concat("Hotel check-out");
+    [...leftTrain, ...rightTrain].filter(Boolean).forEach((t) => {
+      if (t.departureDate) {
+        dayEvents[t.departureDate] = (dayEvents[t.departureDate] || []).concat(`${t.fromCity} → ${t.toCity}`);
+      }
+    });
+
+    const start = new Date(hotelData.checkIn  + "T00:00:00");
+    const end   = new Date(hotelData.checkOut + "T00:00:00");
+    let cur = new Date(start), dayNum = 0;
+
+    while (cur <= end) {
+      const dateStr = cur.toISOString().slice(0, 10);
+      const events  = dayEvents[dateStr];
+      const notes   = events ? events.join(" · ") : "";
+      const isFirst = dateStr === hotelData.checkIn;
+      const isLast  = dateStr === hotelData.checkOut;
+      const label   = isFirst ? "Day 0 — Arrival"
+                    : isLast  ? `Day ${dayNum} — Departure`
+                    : `Day ${dayNum}`;
+
+      result.ootd.push({
+        id:          genId(),
+        date:        dateStr,
+        mood:        "casual",
+        outfit:      "",
+        accessories: "",
+        shoes:       "",
+        weather:     "",
+        notes:       notes ? `${label} · ${notes}` : label,
+      });
+
+      cur.setDate(cur.getDate() + 1);
+      dayNum++;
+    }
+  }
+
+  return result;
+}
+
 export default function TravelPlanner({ tripId, tripName, isOwner, onBack }) {
   const { planner, plannerLoading, saveSection } = useTripPlanner(tripId);
   const [activeTab, setActiveTab] = useState("flights");
+  const [importing,    setImporting]    = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing,     setClearing]     = useState(false);
 
   const flights    = planner?.flights    || [];
   const itinerary  = planner?.itinerary  || [];
   const travellers = planner?.travellers || [];
   const ootd       = planner?.ootd       || [];
   const reminders  = planner?.reminders  || [];
+  const trains     = planner?.trains     || [];
+  const hotels     = planner?.hotels     || [];
+  const tours      = planner?.tours      || [];
 
   const saveFlight     = useCallback((items) => saveSection("flights",    items), [saveSection]);
   const saveItinerary  = useCallback((items) => saveSection("itinerary",  items), [saveSection]);
   const saveTravellers = useCallback((items) => saveSection("travellers", items), [saveSection]);
   const saveOOTD       = useCallback((items) => saveSection("ootd",       items), [saveSection]);
   const savePacking    = useCallback((items) => saveSection("reminders",  items), [saveSection]);
+  const saveTrains     = useCallback((items) => saveSection("trains",     items), [saveSection]);
+  const saveHotels     = useCallback((items) => saveSection("hotels",     items), [saveSection]);
+  const saveTours      = useCallback((items) => saveSection("tours",      items), [saveSection]);
+
+  async function handleClearAll() {
+    setClearing(true);
+    try {
+      await Promise.all([
+        "flights","itinerary","travellers","ootd","reminders","trains","hotels","tours",
+      ].map((s) => saveSection(s, [])));
+    } finally {
+      setClearing(false);
+      setConfirmClear(false);
+    }
+  }
+
+  async function handleImportCSV(e) {    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    try {
+      const text = await file.text();
+      const parsed = parseTravelCSV(text);
+      if (parsed.flights.length)    await saveSection("flights",    [...flights,    ...parsed.flights]);
+      if (parsed.travellers.length) await saveSection("travellers", [...travellers, ...parsed.travellers]);
+      if (parsed.trains.length)     await saveSection("trains",     [...trains,     ...parsed.trains]);
+      if (parsed.hotels.length)     await saveSection("hotels",     [...hotels,     ...parsed.hotels]);
+      if (parsed.tours.length)      await saveSection("tours",      [...tours,      ...parsed.tours]);
+      if (parsed.itinerary.length)  await saveSection("itinerary",  [...itinerary,  ...parsed.itinerary]);
+      if (parsed.ootd.length)       await saveSection("ootd",       [...ootd,       ...parsed.ootd]);
+    } finally {
+      setImporting(false);
+      e.target.value = "";
+    }
+  }
 
   const activeCfg = TABS.find((t) => t.key === activeTab);
 
@@ -1297,6 +2324,37 @@ export default function TravelPlanner({ tripId, tripName, isOwner, onBack }) {
         </div>
       </div>
 
+      {/* CSV import + clear toolbar */}
+      {isOwner && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+          <button
+            className="btn secondary"
+            disabled={importing}
+            onClick={() => document.getElementById("csv-import-input")?.click()}
+            style={{ fontSize: 12 }}
+          >
+            {importing ? "Importing…" : "📂 Import from CSV"}
+          </button>
+          <button
+            className="btn secondary"
+            disabled={clearing}
+            onClick={() => setConfirmClear(true)}
+            style={{ fontSize: 12, color: "var(--danger)", borderColor: "var(--danger)" }}
+          >
+            🗑️ Clear all data
+          </button>
+          <span style={{ fontSize: 11, color: "var(--muted)" }}>
+            Import supports flights, travellers, trains, hotels, tours &amp; itinerary
+          </span>
+        </div>
+      )}
+
+      {/* Hidden CSV import input */}
+      {isOwner && (
+        <input id="csv-import-input" type="file" accept=".csv" style={{ display: "none" }}
+          onChange={handleImportCSV} />
+      )}
+
       <PlannerTabs active={activeTab} onChange={setActiveTab} />
 
       {plannerLoading ? (
@@ -1308,8 +2366,21 @@ export default function TravelPlanner({ tripId, tripName, isOwner, onBack }) {
           {activeTab === "travellers" && <TravellersSection travellers={travellers} isOwner={isOwner} onSave={saveTravellers} />}
           {activeTab === "ootd"       && <OOTDSection       ootd={ootd}             isOwner={isOwner} onSave={saveOOTD}       />}
           {activeTab === "packing"    && <PackingSection    reminders={reminders}   isOwner={isOwner} onSave={savePacking}    />}
+          {activeTab === "trains"     && <TrainsSection     trains={trains}         isOwner={isOwner} onSave={saveTrains}     />}
+          {activeTab === "hotels"     && <HotelsSection     hotels={hotels}         isOwner={isOwner} onSave={saveHotels}     />}
+          {activeTab === "tours"      && <ToursSection      tours={tours}           isOwner={isOwner} onSave={saveTours}      />}
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmClear}
+        danger
+        title="Clear all planner data?"
+        message="This will permanently remove all flights, itinerary, travellers, trains, hotels, tours, OOTD, and packing items for this trip. This cannot be undone."
+        confirmLabel={clearing ? "Clearing…" : "Clear everything"}
+        onConfirm={handleClearAll}
+        onCancel={() => setConfirmClear(false)}
+      />
     </div>
   );
 }

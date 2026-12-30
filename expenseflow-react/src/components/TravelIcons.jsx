@@ -358,3 +358,40 @@ export function IcoArrowRight({ size = 14 }) {
     </svg>
   );
 }
+
+/** 🚂 Train — TSHR / rail booking */
+export function IcoTrain({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="2" width="12" height="11" rx="3"/>
+      <path d="M3 9h12"/>
+      <path d="M6 13l-1.5 3M12 13l1.5 3"/>
+      <circle cx="6.5" cy="6" r="1" fill="currentColor" stroke="none"/>
+      <circle cx="11.5" cy="6" r="1" fill="currentColor" stroke="none"/>
+    </svg>
+  );
+}
+
+/** 🏨 Hotel building — accommodation */
+export function IcoHotelBuilding({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="4" width="14" height="12" rx="2"/>
+      <path d="M2 8h14"/>
+      <path d="M6 12h1M11 12h1M6 15h1M11 15h1"/>
+      <path d="M7 4V2.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V4"/>
+    </svg>
+  );
+}
+
+/** 🗺 Tour — guided excursion */
+export function IcoTour({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="9" cy="7" r="3"/>
+      <path d="M9 10v6"/>
+      <path d="M6 13h6"/>
+      <path d="M4 7a5 5 0 1 1 10 0"/>
+    </svg>
+  );
+}

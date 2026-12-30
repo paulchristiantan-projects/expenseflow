@@ -534,3 +534,13 @@ export function IconBillMonitor({ size = 18 }) {
     </svg>
   );
 }
+
+export function IconSavings({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="9" cy="9" r="7"/>
+      <circle cx="9" cy="9" r="3.5"/>
+      <circle cx="9" cy="9" r="1.2" fill="currentColor" stroke="none"/>
+    </svg>
+  );
+}
