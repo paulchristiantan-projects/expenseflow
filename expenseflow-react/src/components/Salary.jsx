@@ -20,6 +20,22 @@ const FREQUENCIES = [
 
 const CHANGE_TYPES = ["Raise", "Promotion", "New job", "Adjustment", "Bonus base"];
 
+// ─── Eye icon (open / closed) ─────────────────────────────────────────────────
+function EyeIcon({ visible, size = 14 }) {
+  if (visible) return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+  );
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+      <line x1="1" y1="1" x2="23" y2="23"/>
+    </svg>
+  );
+}
+
 // ─── Salary Progression modal ─────────────────────────────────────────────────
 function SalaryModal({ initial, onSave, onClose }) {
   const [amount, setAmount]         = useState(initial?.amount != null ? String(initial.amount) : "");
@@ -481,7 +497,7 @@ function dateLabel(iso) {
 }
 
 // ─── Salary Progression row (premium redesign) ───────────────────────────────
-function SalaryRow({ entry, isLatest, onEdit, onDelete }) {
+function SalaryRow({ entry, isLatest, onEdit, onDelete, showSalary }) {
   const freqLabel = (FREQUENCIES.find((f) => f.value === entry.frequency) || {}).label || "Monthly";
   return (
     <div
@@ -491,11 +507,13 @@ function SalaryRow({ entry, isLatest, onEdit, onDelete }) {
       {/* ── Top: amount + badges + actions ── */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontWeight: 800, fontSize: 20, letterSpacing: "-.02em" }}>{money(entry.amount)}</span>
+          <span style={{ fontWeight: 800, fontSize: 20, letterSpacing: "-.02em" }}>
+            {showSalary ? money(entry.amount) : "•••••"}
+          </span>
           <span style={{ fontSize: 12, color: "var(--muted)" }}>/ {freqLabel.toLowerCase()}</span>
           {entry.allowance > 0 && (
             <span style={{ fontSize: 11, fontWeight: 600, color: "var(--accent)", background: "var(--accent-bg)", padding: "2px 8px", borderRadius: 20 }}>
-              + {money(entry.allowance)} {entry.allowanceLabel || "allowance"}
+              + {showSalary ? money(entry.allowance) : "•••••"} {entry.allowanceLabel || "allowance"}
             </span>
           )}
           {isLatest && (
@@ -523,7 +541,9 @@ function SalaryRow({ entry, isLatest, onEdit, onDelete }) {
         {entry.employer && <span style={{ fontSize: 12, color: "var(--muted)" }}>· {entry.employer}</span>}
         {entry.growthAmount != null && entry.growthAmount !== 0 && (
           <span style={{ fontSize: 11, fontWeight: 700, color: entry.growthAmount > 0 ? "var(--good)" : "var(--danger)", marginLeft: 2 }}>
-            {entry.growthAmount > 0 ? "+" : ""}{money(entry.growthAmount)}/mo
+            {showSalary
+              ? `${entry.growthAmount > 0 ? "+" : ""}${money(entry.growthAmount)}/mo`
+              : "•••"}
           </span>
         )}
       </div>
@@ -536,16 +556,18 @@ function SalaryRow({ entry, isLatest, onEdit, onDelete }) {
               Net take-home
             </div>
             <div style={{ fontSize: 15, fontWeight: 800, color: "var(--accent)" }}>
-              {money(entry.monthlyNet)}
+              {showSalary ? money(entry.monthlyNet) : "•••••"}
               <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>/mo</span>
             </div>
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "3px 12px", fontSize: 11, color: "var(--muted)" }}>
-            {entry.monthlySSS       > 0 && <span>SSS {money(entry.monthlySSS)}</span>}
-            {entry.monthlyPhilhealth > 0 && <span>PhilHealth {money(entry.monthlyPhilhealth)}</span>}
-            {entry.monthlyPagibig   > 0 && <span>Pag-IBIG {money(entry.monthlyPagibig)}</span>}
-            {entry.monthlyTax       > 0 && <span>Tax {money(entry.monthlyTax)}</span>}
-          </div>
+          {showSalary && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "3px 12px", fontSize: 11, color: "var(--muted)" }}>
+              {entry.monthlySSS        > 0 && <span>SSS {money(entry.monthlySSS)}</span>}
+              {entry.monthlyPhilhealth > 0 && <span>PhilHealth {money(entry.monthlyPhilhealth)}</span>}
+              {entry.monthlyPagibig    > 0 && <span>Pag-IBIG {money(entry.monthlyPagibig)}</span>}
+              {entry.monthlyTax        > 0 && <span>Tax {money(entry.monthlyTax)}</span>}
+            </div>
+          )}
         </div>
       )}
 
@@ -566,7 +588,7 @@ function IconPage({ size = 13 }) {
 }
 
 // ─── Year income table (premium redesign) ────────────────────────────────────
-function YearIncomeTable({ year, entries, onAdd, onEdit, onDelete }) {
+function YearIncomeTable({ year, entries, onAdd, onEdit, onDelete, showSalary }) {
   const monthMap = useMemo(() => {
     const m = {};
     entries.forEach((e) => { m[e.month] = e; });
@@ -589,7 +611,7 @@ function YearIncomeTable({ year, entries, onAdd, onEdit, onDelete }) {
         {total > 0 && (
           <div className="income-yr-right">
             <div className="income-yr-sum-label">Year Total</div>
-            <div className="income-yr-sum-val">{money(total)}</div>
+            <div className="income-yr-sum-val">{showSalary ? money(total) : "•••••"}</div>
           </div>
         )}
       </div>
@@ -611,7 +633,7 @@ function YearIncomeTable({ year, entries, onAdd, onEdit, onDelete }) {
             {/* Amount */}
             <div className="income-mth-amount">
               {entry
-                ? <span className="income-mth-amt">{money(entry.amount)}</span>
+                ? <span className="income-mth-amt">{showSalary ? money(entry.amount) : "•••••"}</span>
                 : <span className="income-mth-dash">—</span>}
             </div>
 
@@ -638,15 +660,14 @@ function YearIncomeTable({ year, entries, onAdd, onEdit, onDelete }) {
       {total > 0 && (
         <div className="income-yr-footer">
           <span>Total · {entries.length} month{entries.length !== 1 ? "s" : ""}</span>
-          <span className="income-yr-footer-val">{money(total)}</span>
+          <span className="income-yr-footer-val">{showSalary ? money(total) : "•••••"}</span>
         </div>
       )}
     </div>
   );
 }
-
 // ─── Actual Income tab ────────────────────────────────────────────────────────
-function ActualIncomeTab({ actualIncome, onAdd, onUpdate, onDelete, onBatchSeed, addRef, bulkRef }) {
+function ActualIncomeTab({ actualIncome, onAdd, onUpdate, onDelete, onBatchSeed, addRef, bulkRef, showSalary }) {
   const [modalOpen,     setModalOpen]     = useState(false);
   const [editing,       setEditing]       = useState(null);
   const [defaultMonth,  setDefaultMonth]  = useState("");
@@ -743,10 +764,10 @@ function ActualIncomeTab({ actualIncome, onAdd, onUpdate, onDelete, onBatchSeed,
         <div className="grid income-kpis" style={{ marginBottom: 20 }}>
           <div className="card kpi">
             <div className="label">{currentYear} total</div>
-            <div className="value">{money(stats.thisYearTotal)}</div>
+            <div className="value">{showSalary ? money(stats.thisYearTotal) : "₱•••••"}</div>
             <small>
               {stats.thisYearCount} month{stats.thisYearCount !== 1 ? "s" : ""}
-              {stats.yoyPct != null && (
+              {stats.yoyPct != null && showSalary && (
                 <span style={{ marginLeft: 6, fontWeight: 700, color: stats.yoyPct >= 0 ? "var(--good)" : "var(--danger)" }}>
                   {stats.yoyPct >= 0 ? "▲" : "▼"} {Math.abs(stats.yoyPct).toFixed(1)}% YoY
                 </span>
@@ -755,12 +776,12 @@ function ActualIncomeTab({ actualIncome, onAdd, onUpdate, onDelete, onBatchSeed,
           </div>
           <div className="card kpi kpi-accent">
             <div className="label">Best month</div>
-            <div className="value">{money(Number(stats.best?.amount) || 0)}</div>
+            <div className="value">{showSalary ? money(Number(stats.best?.amount) || 0) : "₱•••••"}</div>
             <small>{stats.bestLabel || "—"}</small>
           </div>
           <div className="card kpi">
             <div className="label">All-time total</div>
-            <div className="value">{money(stats.grandTotal)}</div>
+            <div className="value">{showSalary ? money(stats.grandTotal) : "₱•••••"}</div>
             <small>{stats.totalMonths} month{stats.totalMonths !== 1 ? "s" : ""} recorded</small>
           </div>
         </div>
@@ -787,6 +808,7 @@ function ActualIncomeTab({ actualIncome, onAdd, onUpdate, onDelete, onBatchSeed,
               onAdd={openAdd}
               onEdit={openEdit}
               onDelete={setPendingDelete}
+              showSalary={showSalary}
             />
           ))}
         </div>
@@ -831,6 +853,7 @@ export default function Salary({ salaries, onAdd, onUpdate, onDelete, actualInco
   const [modalOpen, setModalOpen]         = useState(false);
   const [editing, setEditing]             = useState(null);
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [showSalary, setShowSalary]       = useState(false);
   const toast = useToast();
 
   // Refs to call into ActualIncomeTab from the tab bar
@@ -879,8 +902,8 @@ export default function Salary({ salaries, onAdd, onUpdate, onDelete, actualInco
 
   return (
     <>
-      {/* Page header — title only, no button */}
-      <div className="salary-header">
+      {/* Page header */}
+      <div className="salary-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Salary</h2>
           <p style={{ margin: "4px 0 0", color: "var(--muted)", fontSize: 13 }}>
@@ -889,6 +912,12 @@ export default function Salary({ salaries, onAdd, onUpdate, onDelete, actualInco
               : "Track your monthly take-home pay across all years."}
           </p>
         </div>
+        <button className="btn secondary" onClick={() => setShowSalary(p => !p)}
+          style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+          title={showSalary ? "Hide salary details" : "Show salary details"}>
+          <EyeIcon visible={showSalary} size={14} />
+          {showSalary ? "Hide all" : "Show all"}
+        </button>
       </div>
 
       {/* Tab bar + right-aligned action buttons on the same row */}
@@ -936,14 +965,20 @@ export default function Salary({ salaries, onAdd, onUpdate, onDelete, actualInco
                   Current salary
                 </div>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
-                  <span style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-.03em" }}>{money(latest.monthlyGross)}</span>
+                  <span style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-.03em" }}>
+                    {showSalary ? money(latest.monthlyGross) : "•••••"}
+                  </span>
                   <span style={{ fontSize: 13, color: "var(--muted)", fontWeight: 500 }}>/mo gross</span>
                 </div>
                 {latest.monthlyDeductions > 0 && (
                   <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 6 }}>
                     Net take-home{" "}
-                    <strong style={{ color: "var(--accent)", fontWeight: 800 }}>{money(latest.monthlyNet)}/mo</strong>
-                    <span style={{ fontSize: 12 }}>{" "}(after {money(latest.monthlyDeductions)} deductions)</span>
+                    <strong style={{ color: "var(--accent)", fontWeight: 800 }}>
+                      {showSalary ? money(latest.monthlyNet) : "•••••"}/mo
+                    </strong>
+                    {showSalary && (
+                      <span style={{ fontSize: 12 }}>{" "}(after {money(latest.monthlyDeductions)} deductions)</span>
+                    )}
                   </div>
                 )}
               </div>
@@ -969,24 +1004,28 @@ export default function Salary({ salaries, onAdd, onUpdate, onDelete, actualInco
               <div className="card kpi">
                 <div className="label">Basic + Allowance (monthly)</div>
                 <div className="value" style={{ fontSize: 20 }}>
-                  {money(stats.base)}
-                  {stats.allowance > 0 && <span style={{ fontSize: 14, color: "var(--muted)", fontWeight: 600 }}> + {money(stats.allowance)}</span>}
+                  {showSalary ? money(stats.base) : "₱•••••"}
+                  {stats.allowance > 0 && showSalary && (
+                    <span style={{ fontSize: 14, color: "var(--muted)", fontWeight: 600 }}> + {money(stats.allowance)}</span>
+                  )}
                 </div>
                 <small>{stats.allowance > 0 ? "basic + allowance" : "basic pay"}</small>
               </div>
               <div className="card kpi">
                 <div className="label">Deductions (monthly)</div>
-                <div className="value">{stats.deductions > 0 ? `− ${money(stats.deductions)}` : "—"}</div>
+                <div className="value">
+                  {showSalary ? (stats.deductions > 0 ? `− ${money(stats.deductions)}` : "—") : "₱•••••"}
+                </div>
                 <small>SSS · PhilHealth · Pag-IBIG · tax</small>
               </div>
               <div className="card kpi kpi-accent">
                 <div className="label">Net take-home (monthly)</div>
-                <div className="value">{money(stats.net)}</div>
-                <small>≈ {money(stats.annualNet)} / year</small>
+                <div className="value">{showSalary ? money(stats.net) : "₱•••••"}</div>
+                <small>{showSalary ? `≈ ${money(stats.annualNet)} / year` : "— / year"}</small>
               </div>
               <div className="card kpi">
                 <div className="label">Annual gross</div>
-                <div className="value">{money(stats.annual)}</div>
+                <div className="value">{showSalary ? money(stats.annual) : "₱•••••"}</div>
                 <small>{progression.length} entries on record</small>
               </div>
             </div>
@@ -1003,7 +1042,7 @@ export default function Salary({ salaries, onAdd, onUpdate, onDelete, actualInco
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {progression.map((entry, i) => (
-                <SalaryRow key={entry.id} entry={entry} isLatest={i === 0} onEdit={openEdit} onDelete={setPendingDelete} />
+                <SalaryRow key={entry.id} entry={entry} isLatest={i === 0} onEdit={openEdit} onDelete={setPendingDelete} showSalary={showSalary} />
               ))}
             </div>
           )}
@@ -1034,6 +1073,7 @@ export default function Salary({ salaries, onAdd, onUpdate, onDelete, actualInco
           onBatchSeed={onBatchSeedIncome}
           addRef={incomeAddRef}
           bulkRef={incomeBulkRef}
+          showSalary={showSalary}
         />
       )}
     </>

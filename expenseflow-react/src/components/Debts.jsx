@@ -9,6 +9,21 @@ function fmtDate(d) {
   return d ? new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—";
 }
 
+// ─── Eye icon ─────────────────────────────────────────────────────────────────
+function EyeIcon({ visible, size = 14 }) {
+  if (visible) return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>
+    </svg>
+  );
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+      <line x1="1" y1="1" x2="23" y2="23"/>
+    </svg>
+  );
+}
+
 function DebtModal({ initial, onSave, onClose }) {
   const [person, setPerson] = useState(initial?.person ?? "");
   const [amount, setAmount] = useState(initial?.amount != null ? String(initial.amount) : "");
@@ -44,9 +59,7 @@ function DebtModal({ initial, onSave, onClose }) {
           <h2 style={{ margin: 0 }}>{initial ? "Edit debt" : "Add debt owed to me"}</h2>
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4 }} aria-label="Close"><IconClose /></button>
         </div>
-
         {err && <div className="banner" style={{ marginBottom: 14 }}>{err}</div>}
-
         <form onSubmit={submit}>
           <div className="formgrid">
             <div className="field full">
@@ -84,15 +97,18 @@ function DebtModal({ initial, onSave, onClose }) {
     document.body
   );
 }
-function DebtCard({ debt, onEdit, onDelete, onRecordPayment }) {
+
+function DebtCard({ debt, onEdit, onDelete, onRecordPayment, showAll }) {
   const remaining = Math.max(0, (debt.amount || 0) - (debt.paidAmount || 0));
   const pct = debt.amount > 0 ? Math.round(((debt.paidAmount || 0) / debt.amount) * 100) : 0;
   const settled = remaining <= 0;
   const overdue = !settled && debt.dueDate && debt.dueDate < todayISO();
 
-  const status = settled ? { label: "Settled", color: "var(--good)", bg: "var(--good-bg)" }
-    : overdue ? { label: "Overdue", color: "var(--danger)", bg: "var(--danger-bg)" }
-    : { label: money(remaining) + " left", color: "var(--accent)", bg: "var(--accent-bg)" };
+  const status = settled
+    ? { label: "Settled",                                         color: "var(--good)",   bg: "var(--good-bg)"   }
+    : overdue
+    ? { label: "Overdue",                                         color: "var(--danger)", bg: "var(--danger-bg)" }
+    : { label: showAll ? `${money(remaining)} left` : "••• left", color: "var(--accent)", bg: "var(--accent-bg)" };
 
   return (
     <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -113,7 +129,7 @@ function DebtCard({ debt, onEdit, onDelete, onRecordPayment }) {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ fontSize: 20, fontWeight: 800 }}>{money(debt.amount)}</span>
+        <span style={{ fontSize: 20, fontWeight: 800 }}>{showAll ? money(debt.amount) : "₱•••••"}</span>
         <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 20, color: status.color, background: status.bg }}>
           {status.label}
         </span>
@@ -124,7 +140,7 @@ function DebtCard({ debt, onEdit, onDelete, onRecordPayment }) {
           <div className="fill" style={{ width: `${pct}%`, background: settled ? "var(--good)" : "var(--accent-grad)" }} />
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--muted)", marginTop: 6 }}>
-          <span>{money(debt.paidAmount || 0)} paid ({pct}%)</span>
+          <span>{showAll ? money(debt.paidAmount || 0) : "•••••"} paid ({pct}%)</span>
           {debt.dueDate && <span style={{ color: overdue ? "var(--danger)" : "var(--muted)" }}>Due {fmtDate(debt.dueDate)}</span>}
         </div>
       </div>
@@ -146,6 +162,7 @@ export default function Debts({ debts, onAdd, onUpdate, onDelete }) {
   const [pendingDelete, setPendingDelete] = useState(null);
   const [payFor, setPayFor] = useState(null);
   const [payAmt, setPayAmt] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const toast = useToast();
 
   const totals = useMemo(() => {
@@ -204,19 +221,26 @@ export default function Debts({ debts, onAdd, onUpdate, onDelete }) {
             Track people who borrowed from you and how much they still owe.
           </p>
         </div>
-        <button className="btn primary" onClick={openAdd}><IconPlus /> Add debt</button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button className="btn secondary" onClick={() => setShowAll(p => !p)}
+            style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <EyeIcon visible={showAll} size={14} />
+            {showAll ? "Hide all" : "Show all"}
+          </button>
+          <button className="btn primary" onClick={openAdd}><IconPlus /> Add debt</button>
+        </div>
       </div>
 
       {debts.length > 0 && (
         <div className="grid-3" style={{ marginBottom: 18 }}>
           <div className="card kpi kpi-accent">
             <div className="label">Total outstanding</div>
-            <div className="value">{money(totals.outstanding)}</div>
+            <div className="value">{showAll ? money(totals.outstanding) : "₱•••••"}</div>
             <small>still owed to you</small>
           </div>
           <div className="card kpi">
             <div className="label">Total lent</div>
-            <div className="value">{money(totals.lent)}</div>
+            <div className="value">{showAll ? money(totals.lent) : "₱•••••"}</div>
             <small>{debts.length} record{debts.length !== 1 ? "s" : ""}</small>
           </div>
           <div className="card kpi">
@@ -238,7 +262,7 @@ export default function Debts({ debts, onAdd, onUpdate, onDelete }) {
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(300px,100%), 1fr))", gap: 15 }}>
           {sorted.map((d) => (
-            <DebtCard key={d.id} debt={d} onEdit={openEdit} onDelete={setPendingDelete} onRecordPayment={openPayment} />
+            <DebtCard key={d.id} debt={d} onEdit={openEdit} onDelete={setPendingDelete} onRecordPayment={openPayment} showAll={showAll} />
           ))}
         </div>
       )}

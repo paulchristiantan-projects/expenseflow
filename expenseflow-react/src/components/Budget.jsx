@@ -45,6 +45,22 @@ const WALLET_ICONS = [
   { label: "Savings", value: "savings" },
 ];
 
+// ─── Eye icon (open / closed) ─────────────────────────────────────────────────
+function EyeIcon({ visible, size = 14 }) {
+  if (visible) return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+  );
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+      <line x1="1" y1="1" x2="23" y2="23"/>
+    </svg>
+  );
+}
+
 function WalletSvgIcon({ type, size = 22 }) {
   const s = { width: size, height: size, viewBox: "0 0 22 22", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round" };
   if (type === "bank")    return <svg {...s}><path d="M3 9h16M3 9l8-5 8 5M5 9v7M9 9v7M13 9v7M17 9v7M3 16h16"/></svg>;
@@ -55,41 +71,64 @@ function WalletSvgIcon({ type, size = 22 }) {
   return <svg {...s}><rect x="2" y="6" width="18" height="12" rx="2"/><path d="M16 12h2M2 10h18"/></svg>;
 }
 
+// ─── Account type label from icon ────────────────────────────────────────────
+const ICON_TYPE_LABEL = {
+  bank: "BANK", wallet: "WALLET", phone: "E-WALLET",
+  card: "DEBIT", cash: "CASH", savings: "SAVINGS",
+};
+
 // ─── Account card (premium debit card style) ──────────────────────────────────
-function AccountCard({ wallet, totalBalance, onEdit, onDelete }) {
-  const pct  = totalBalance > 0 ? (wallet.balance / totalBalance) * 100 : 0;
-  const grad = getGrad(wallet.color);
+function AccountCard({ wallet, totalBalance, onEdit, onDelete, visible, onToggle }) {
+  const grad      = getGrad(wallet.color);
+  const typeLabel = ICON_TYPE_LABEL[wallet.icon || "wallet"] || "ACCOUNT";
 
   return (
     <div className="wlt-card" style={{ background: grad }}>
       <div className="wlt-orb-1" />
       <div className="wlt-orb-2" />
 
-      {/* Top: icon + actions */}
-      <div className="wlt-top">
-        <div className="wlt-icon">
-          <WalletSvgIcon type={wallet.icon || "wallet"} size={22} />
+      {/* Row 1: EMV chip + eye btn + hover actions + contactless wave */}
+      <div className="wlt-row-top">
+        <div className="wlt-chip">
+          <div className="wlt-chip-h" />
+          <div className="wlt-chip-v" />
         </div>
-        <div className="wlt-actions">
-          <button title="Edit"   onClick={() => onEdit(wallet)}><IconEdit   size={13}/></button>
-          <button title="Delete" onClick={() => onDelete(wallet)}><IconTrash size={13}/></button>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div className="wlt-actions">
+            <button title="Edit"   onClick={() => onEdit(wallet)}><IconEdit   size={13}/></button>
+            <button title="Delete" onClick={() => onDelete(wallet)}><IconTrash size={13}/></button>
+          </div>
+          <button
+            className="wlt-eye-btn"
+            onClick={(e) => { e.stopPropagation(); onToggle(); }}
+            title={visible ? "Hide balance" : "Show balance"}
+          >
+            <EyeIcon visible={visible} size={13} />
+          </button>
+          <svg className="cc-contactless-icon" width="20" height="20" viewBox="0 0 24 24"
+            fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M6 11.5a7.5 7.5 0 0 1 12 0" opacity=".45"/>
+            <path d="M8.5 13.8a4 4 0 0 1 7 0" opacity=".7"/>
+            <circle cx="12" cy="16.2" r="1.4" fill="currentColor" stroke="none"/>
+          </svg>
         </div>
       </div>
 
-      {/* Balance */}
-      <div className="wlt-balance">{money(wallet.balance)}</div>
+      {/* Balance — the primary display number */}
+      <div className="wlt-balance">{visible ? money(wallet.balance) : "•••••"}</div>
 
       {/* Account name */}
       <div className="wlt-name">{wallet.name}</div>
 
-      {/* Footer: bar + % */}
-      <div className="wlt-footer">
-        <div className="wlt-bar-track">
-          <div className="wlt-bar-fill" style={{ width: `${Math.min(100, pct)}%` }} />
+      {/* Footer: 2 info blocks */}
+      <div className="wlt-row-footer">
+        <div className="wlt-info-block">
+          <div className="wlt-info-lbl">TYPE</div>
+          <div className="wlt-info-val">{typeLabel}</div>
         </div>
-        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 5 }}>
-          <span className="wlt-pct">{Math.round(pct)}% of total</span>
-          {wallet.updatedAt && <span className="wlt-pct">{timeAgo(wallet.updatedAt)}</span>}
+        <div className="wlt-info-block" style={{ textAlign: "right" }}>
+          <div className="wlt-info-lbl">UPDATED</div>
+          <div className="wlt-info-val">{wallet.updatedAt ? timeAgo(wallet.updatedAt) : "—"}</div>
         </div>
       </div>
     </div>
@@ -124,13 +163,29 @@ function WalletModal({ initial, onSave, onClose }) {
         </div>
 
         {/* Live preview card */}
-        <div className="wlt-card wlt-card--preview" style={{ background: grad, marginBottom: 20, cursor: "default" }}>
+        <div className="wlt-card wlt-card--preview" style={{ background: grad, marginBottom: 20 }}>
           <div className="wlt-orb-1" /><div className="wlt-orb-2" />
-          <div className="wlt-top">
-            <div className="wlt-icon"><WalletSvgIcon type={icon} size={22} /></div>
+          <div className="wlt-row-top">
+            <div className="wlt-chip"><div className="wlt-chip-h" /><div className="wlt-chip-v" /></div>
+            <svg className="cc-contactless-icon" width="20" height="20" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <path d="M6 11.5a7.5 7.5 0 0 1 12 0" opacity=".45"/>
+              <path d="M8.5 13.8a4 4 0 0 1 7 0" opacity=".7"/>
+              <circle cx="12" cy="16.2" r="1.4" fill="currentColor" stroke="none"/>
+            </svg>
           </div>
           <div className="wlt-balance">{balance !== "" ? money(Number(balance)) : "₱0.00"}</div>
           <div className="wlt-name">{name || "Account name"}</div>
+          <div className="wlt-row-footer">
+            <div className="wlt-info-block">
+              <div className="wlt-info-lbl">TYPE</div>
+              <div className="wlt-info-val">{ICON_TYPE_LABEL[icon] || "ACCOUNT"}</div>
+            </div>
+            <div className="wlt-info-block" style={{ textAlign: "right" }}>
+              <div className="wlt-info-lbl">UPDATED</div>
+              <div className="wlt-info-val">now</div>
+            </div>
+          </div>
         </div>
 
         <form onSubmit={submit}>
@@ -190,6 +245,17 @@ export default function Budget({ wallets, onAdd, onUpdate, onDelete }) {
   const [editing,     setEditing]     = useState(null);
   const [confirmDel,  setConfirmDel]  = useState(null);
 
+  // ── Visibility ──────────────────────────────────────────────────────────────
+  const [showAll,  setShowAll]  = useState(false);
+  const [revealed, setRevealed] = useState({}); // per-card overrides
+
+  const isVisible  = (id) => showAll || !!revealed[id];
+  const toggleCard = (id) => setRevealed(p => ({ ...p, [id]: !p[id] }));
+  const toggleAll  = () => {
+    setRevealed({});        // clear individual overrides either way
+    setShowAll(p => !p);
+  };
+
   const total   = wallets.reduce((s, w) => s + w.balance, 0);
   const highest = wallets.length > 0 ? [...wallets].sort((a, b) => b.balance - a.balance)[0] : null;
 
@@ -219,7 +285,14 @@ export default function Budget({ wallets, onAdd, onUpdate, onDelete }) {
             Track balances across your banks and e-wallets
           </p>
         </div>
-        <button className="btn primary" onClick={openAdd}><IconPlus /> Add account</button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button className="btn secondary" onClick={toggleAll} title={showAll ? "Hide all balances" : "Show all balances"}
+            style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <EyeIcon visible={showAll} size={14} />
+            {showAll ? "Hide all" : "Show all"}
+          </button>
+          <button className="btn primary" onClick={openAdd}><IconPlus /> Add account</button>
+        </div>
       </div>
 
       {/* KPI strip */}
@@ -227,23 +300,23 @@ export default function Budget({ wallets, onAdd, onUpdate, onDelete }) {
         <div className="grid grid-3" style={{ marginBottom: 20 }}>
           <div className="card kpi kpi-accent">
             <div className="label">Total balance</div>
-            <div className="value">{money(total)}</div>
+            <div className="value">{showAll ? money(total) : "₱•••••"}</div>
             <small>{wallets.length} account{wallets.length !== 1 ? "s" : ""}</small>
           </div>
           <div className="card kpi">
             <div className="label">Highest balance</div>
-            <div className="value" style={{ fontSize: 18 }}>{highest ? money(highest.balance) : "—"}</div>
+            <div className="value" style={{ fontSize: 18 }}>{showAll ? (highest ? money(highest.balance) : "—") : "₱•••••"}</div>
             <small>{highest?.name || "—"}</small>
           </div>
           <div className="card kpi">
             <div className="label">Avg. balance</div>
-            <div className="value">{wallets.length > 0 ? money(total / wallets.length) : "—"}</div>
+            <div className="value">{showAll ? (wallets.length > 0 ? money(total / wallets.length) : "—") : "₱•••••"}</div>
             <small>per account</small>
           </div>
         </div>
       )}
 
-      {/* Account cards — horizontal scroll row */}
+      {/* Account cards */}
       {wallets.length === 0 ? (
         <div className="card">
           <div className="empty" style={{ padding: "48px 20px" }}>
@@ -267,6 +340,8 @@ export default function Budget({ wallets, onAdd, onUpdate, onDelete }) {
               totalBalance={total}
               onEdit={openEdit}
               onDelete={setConfirmDel}
+              visible={isVisible(w.id)}
+              onToggle={() => toggleCard(w.id)}
             />
           ))}
         </div>

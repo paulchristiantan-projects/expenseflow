@@ -544,3 +544,14 @@ export function IconSavings({ size = 18 }) {
     </svg>
   );
 }
+
+export function IconFamily({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="6.5" cy="5" r="2.5"/>
+      <path d="M1 16c0-3 2.46-5 5.5-5s5.5 2 5.5 5"/>
+      <circle cx="14" cy="5.5" r="2"/>
+      <path d="M17 16c0-2.5-1.8-4-4-4"/>
+    </svg>
+  );
+}

@@ -95,7 +95,7 @@ export default function Profile({
       collection(db, "loginHistory"),
       where("uid", "==", user.uid),
       orderBy("createdAt", "desc"),
-      limit(10),
+      limit(20),
     );
     return onSnapshot(q, snap =>
       setLoginHistory(snap.docs.map(d => ({ id: d.id, ...d.data() }))));

@@ -33,6 +33,7 @@ export function useSavingsGoals(uid) {
       icon:          data.icon  || "🎯",
       note:          (data.note || "").slice(0, 200),
       createdAt:     serverTimestamp(),
+      updatedAt:     serverTimestamp(),
     });
   }, [uid]);
 
@@ -45,6 +46,7 @@ export function useSavingsGoals(uid) {
       color:        data.color || "emerald",
       icon:         data.icon  || "🎯",
       note:         (data.note || "").slice(0, 200),
+      updatedAt:    serverTimestamp(),
     });
   }, []);
 
@@ -53,7 +55,7 @@ export function useSavingsGoals(uid) {
     const goal = goals.find((g) => g.id === id);
     if (!goal) return;
     const next = Math.max(0, (goal.savedAmount || 0) + Number(amount));
-    await updateDoc(doc(db, GOALS, id), { savedAmount: next });
+    await updateDoc(doc(db, GOALS, id), { savedAmount: next, updatedAt: serverTimestamp() });
   }, [goals]);
 
   const deleteGoal = useCallback((id) => deleteDoc(doc(db, GOALS, id)), []);

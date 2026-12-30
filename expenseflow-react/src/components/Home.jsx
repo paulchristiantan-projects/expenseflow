@@ -124,12 +124,35 @@ function QuickTile({ icon, title, sub, accent = "var(--accent)", onClick }) {
   );
 }
 
+// ─── Eye toggle button ───────────────────────────────────────────────────────
+function EyeBtn({ visible, onToggle }) {
+  return (
+    <button
+      onClick={onToggle}
+      style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: "2px 3px", borderRadius: 5, lineHeight: 0, flexShrink: 0 }}
+      title={visible ? "Hide value" : "Show value"}
+    >
+      {visible ? (
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      ) : (
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+          <line x1="1" y1="1" x2="23" y2="23"/>
+        </svg>
+      )}
+    </button>
+  );
+}
+
 // ─── Main Home component ──────────────────────────────────────────────────────
 export default function Home({
   tx, others,
   allTx, allOthers,
   sharedTotal = 0, sharedPrev = 0, sharedHouseCount = 0,
-  salaries = [],
+  salaries = [], actualIncome = [],
   month, wallets = [], cards = [], payments = [],
   onView, displayName, greeting, today,
   navPrefs = {},
@@ -190,7 +213,25 @@ export default function Home({
     return { net: l.monthlyNet || l.monthlyBase, hasNet: l.monthlyDeductions > 0 };
   }, [salaries]);
 
+  // Latest December actual income — used as the take-home figure on the dashboard
+  const latestDecIncome = useMemo(() => {
+    const dec = (actualIncome || [])
+      .filter(e => e.month?.endsWith("-12"))
+      .sort((a, b) => b.month.localeCompare(a.month));
+    if (!dec.length) return null;
+    const entry = dec[0];
+    return {
+      amount: Number(entry.amount) || 0,
+      label:  entry.month.slice(0, 4), // just the year, e.g. "2026"
+    };
+  }, [actualIncome]);
+
   const monthName = new Date(month + "-01").toLocaleString("en-US", { month: "long", year: "numeric" });
+
+  // ── Per-card visibility (hidden by default) ───────────────────────────────
+  const [revealed, setRevealed] = useState({});
+  const toggle = (key) => (e) => { e.stopPropagation(); setRevealed(p => ({ ...p, [key]: !p[key] })); };
+  const HIDDEN = "₱•••••";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
@@ -206,7 +247,7 @@ export default function Home({
 
       {/* ── Summary KPI strip ── */}
       <div className="grid" style={{ marginBottom: 28 }}>
-        {/* Personal */}
+        {/* Personal — always visible */}
         {navPrefs.personal !== false && (
           <div className="card kpi kpi-accent" style={{ cursor: "pointer" }} onClick={() => onView("personal")}>
             <div className="label">Personal expenses</div>
@@ -222,7 +263,7 @@ export default function Home({
           </div>
         )}
 
-        {/* Shared houses */}
+        {/* Shared houses — always visible */}
         {navPrefs["shared-house"] !== false && (
           <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("shared-house")}>
             <div className="label">Shared expenses</div>
@@ -234,8 +275,11 @@ export default function Home({
         {/* Savings */}
         {navPrefs.budget !== false && (
           <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("budget")}>
-            <div className="label">Total savings</div>
-            <div className="value">{money(walletTotal)}</div>
+            <div className="label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>Total savings</span>
+              <EyeBtn visible={!!revealed.savings} onToggle={toggle("savings")} />
+            </div>
+            <div className="value">{revealed.savings ? money(walletTotal) : HIDDEN}</div>
             <small>
               {wallets.length} account{wallets.length !== 1 ? "s" : ""}
               {walletLastUpdated && <span style={{ marginLeft: 6 }}>· as of {walletLastUpdated}</span>}
@@ -244,16 +288,31 @@ export default function Home({
         )}
 
         {/* Net take-home / Combined expenses */}
-        {salaryNet && navPrefs.salary !== false ? (
+        {latestDecIncome && navPrefs.salary !== false ? (
           <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("salary")}>
-            <div className="label">{salaryNet.hasNet ? "Net take-home" : "Current salary"}</div>
-            <div className="value">{money(salaryNet.net)}</div>
+            <div className="label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>Net take-home</span>
+              <EyeBtn visible={!!revealed.salary} onToggle={toggle("salary")} />
+            </div>
+            <div className="value">{revealed.salary ? money(latestDecIncome.amount) : HIDDEN}</div>
+            <small>Dec {latestDecIncome.label} actual income</small>
+          </div>
+        ) : salaryNet && navPrefs.salary !== false ? (
+          <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("salary")}>
+            <div className="label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>{salaryNet.hasNet ? "Net take-home" : "Current salary"}</span>
+              <EyeBtn visible={!!revealed.salary} onToggle={toggle("salary")} />
+            </div>
+            <div className="value">{revealed.salary ? money(salaryNet.net) : HIDDEN}</div>
             <small>monthly</small>
           </div>
         ) : (navPrefs.personal !== false || navPrefs["shared-house"] !== false) && (
           <div className="card kpi" style={{ cursor: "pointer" }} onClick={() => onView("personal")}>
-            <div className="label">Combined expenses</div>
-            <div className="value">{money(personalTotal + sharedTotal)}</div>
+            <div className="label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>Combined expenses</span>
+              <EyeBtn visible={!!revealed.combined} onToggle={toggle("combined")} />
+            </div>
+            <div className="value">{revealed.combined ? money(personalTotal + sharedTotal) : HIDDEN}</div>
             <small>personal + shared</small>
           </div>
         )}

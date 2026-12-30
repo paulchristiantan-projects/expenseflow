@@ -32,6 +32,7 @@ import HouseDashboard from "./components/HouseDashboard";import SharedHouse  fro
 import Travel        from "./components/Travel";
 import CreditCards  from "./components/CreditCards";
 import SavingsGoals  from "./components/SavingsGoals";
+import FamilyExpenses from "./components/FamilyExpenses";
 import Notes        from "./components/Notes";
 import Tasks        from "./components/Tasks";
 import CalendarPage from "./components/CalendarPage";
@@ -41,12 +42,13 @@ import DailyReport  from "./components/DailyReport";
 import FocusTools   from "./components/FocusTools";
 import Subscriptions from "./components/Subscriptions";
 import { useSavingsGoals } from "./useSavingsGoals";
+import { useFamilyLedgers } from "./useFamilyLedgers";
 import { applyAccent, DEFAULT_ACCENT, ACCENTS } from "./accents";
 import MonthPicker from "./components/MonthPicker";
 import {
   IconHome, IconTransactions, IconYear,
   IconImport, IconProfile, IconLogout, IconLeaf, IconPlus, IconBudget, IconHouse, IconTravel, IconLoan, IconDebt, IconSalary, IconCreditCard, IconKuwi,
-  IconNotes, IconCalendar, IconTask, IconNotebook, IconTimelog, IconDailyReport, IconFocusTools, IconSubscription, IconSavings,
+  IconNotes, IconCalendar, IconTask, IconNotebook, IconTimelog, IconDailyReport, IconFocusTools, IconSubscription, IconSavings, IconFamily,
 } from "./components/Icons";
 
 // ── Default nav preferences (all features visible) ───────────────────────────
@@ -55,7 +57,7 @@ const DEFAULT_NAV_PREFS = {
   personal: true, salary: true, "shared-house": true, subscriptions: true, travel: true,
   calendar: true, dailyreport: true, focustools: true,
   notes: true, notebook: true, tasks: true, timelog: true,
-  savings: true,
+  savings: true, family: true,
 };
 
 // ── Default unified preferences ───────────────────────────────────────────────
@@ -220,6 +222,7 @@ export default function App() {
   const travelStore      = useTravel(user?.uid, user?.email);
   const creditCardStore  = useCreditCards(user?.uid);
   const savingsStore     = useSavingsGoals(user?.uid);
+  const ledgerStore      = useFamilyLedgers(user?.uid);
   const sharedCalendarStore = useSharedCalendar(user?.uid, user?.email);
 
   // Keep the splash visible for at least 3 s so the full animation plays
@@ -249,7 +252,7 @@ export default function App() {
   const { tx, others, house, grocery, tuition, otherExpense, wallets, customCats, loading, error } = store;
   const categoryList = useMemo(() => mergedCategories(customCats), [customCats]);
 
-  const VALID_VIEWS = ["dashboard", "budget", "creditcards", "loans", "debts", "salary", "personal", "shared-house", "travel", "subscriptions", "profile", "year", "notes", "tasks", "calendar", "notebook", "timelog", "dailyreport", "focustools"];
+  const VALID_VIEWS = ["dashboard", "budget", "creditcards", "loans", "debts", "salary", "personal", "shared-house", "travel", "subscriptions", "profile", "year", "notes", "tasks", "calendar", "notebook", "timelog", "dailyreport", "focustools", "savings", "family"];
   const [view,      setView]      = useState(() => {
     const saved = localStorage.getItem("view");
     return VALID_VIEWS.includes(saved) ? saved : "dashboard";
@@ -476,8 +479,8 @@ export default function App() {
   const isWorkspace = view === "notes" || view === "tasks" || view === "calendar" || view === "notebook";
 
   const hideTopBar = view === "profile" || view === "budget" || view === "dashboard"
-    || view === "personal" || view === "shared-house" || view === "travel" || view === "loans" || view === "debts" || view === "salary" || view === "creditcards"
-    || view === "notes" || view === "tasks" || view === "calendar" || view === "notebook" || view === "timelog" || view === "dailyreport" || view === "focustools" || view === "subscriptions" || view === "savings";
+    || view === "personal" || view === "shared-house" || view === "travel" || view === "loans" || view === "debts" || view === "salary" || view === "creditcards" || view === "savings" || view === "family"
+    || view === "notes" || view === "tasks" || view === "calendar" || view === "notebook" || view === "timelog" || view === "dailyreport" || view === "focustools" || view === "subscriptions";
 
   const personalViews = ["personal"];
 
@@ -627,6 +630,21 @@ export default function App() {
             <span className="nav-icon"><IconTimelog /></span><span>Time Log</span>
           </button>
         )}
+        {navPrefs.family !== false && (
+          <>
+            <hr className="nav-divider" />
+            <div className="nav-section-label">Others</div>
+            <button className={view === "family" ? "active" : ""} onClick={() => navTo("family")}>
+              <span className="nav-icon"><IconFamily /></span>
+              <span>Family Member's Ledger</span>
+              {ledgerStore.ledgers?.length > 0 && (
+                <span style={{ marginLeft: "auto", background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>
+                  {ledgerStore.ledgers.length}
+                </span>
+              )}
+            </button>
+          </>
+        )}
         <hr className="nav-divider" />
         <div className="nav-section-label">Account</div>
         <button className={view === "profile" ? "active" : ""} onClick={() => navTo("profile")}>
@@ -692,9 +710,10 @@ export default function App() {
 
         {error && error !== "config" && <div className="banner">Firestore error: {error}</div>}
 
-        {view === "dashboard"    && <Home tx={monthTx} others={monthOthers} house={monthHouse} grocery={monthGrocery} tuition={monthTuition} otherExpense={monthOtherExp} allTx={tx} allOthers={others} allHouse={house} allGrocery={grocery} allTuition={tuition} allOtherExpense={otherExpense} sharedTotal={sharedMonthTotal} sharedPrev={sharedPrevTotal} sharedHouseCount={sharedHouseStore.sharedHouses.length} salaries={store.salaries} month={month} wallets={wallets} cards={creditCardStore.cards} payments={creditCardStore.payments} onView={(v) => { if (["personal-dashboard","personal-summary","transactions","paste"].includes(v)) { const tabMap = {"personal-dashboard":"dashboard","personal-summary":"summary","transactions":"transactions","paste":"import"}; setPersonalTab(tabMap[v]||"dashboard"); setView("personal"); } else setView(v); }} displayName={displayName} greeting={getGreeting()} today={today} onMonthChange={setMonth} months={months} navPrefs={navPrefs} />}
+        {view === "dashboard"    && <Home tx={monthTx} others={monthOthers} house={monthHouse} grocery={monthGrocery} tuition={monthTuition} otherExpense={monthOtherExp} allTx={tx} allOthers={others} allHouse={house} allGrocery={grocery} allTuition={tuition} allOtherExpense={otherExpense} sharedTotal={sharedMonthTotal} sharedPrev={sharedPrevTotal} sharedHouseCount={sharedHouseStore.sharedHouses.length} salaries={store.salaries} actualIncome={store.actualIncome} month={month} wallets={wallets} cards={creditCardStore.cards} payments={creditCardStore.payments} onView={(v) => { if (["personal-dashboard","personal-summary","transactions","paste"].includes(v)) { const tabMap = {"personal-dashboard":"dashboard","personal-summary":"summary","transactions":"transactions","paste":"import"}; setPersonalTab(tabMap[v]||"dashboard"); setView("personal"); } else setView(v); }} displayName={displayName} greeting={getGreeting()} today={today} onMonthChange={setMonth} months={months} navPrefs={navPrefs} />}
         {view === "budget"       && <Budget wallets={wallets} onAdd={store.addWallet} onUpdate={store.updateWallet} onDelete={store.delWallet} />}
         {view === "savings"      && <SavingsGoals goals={savingsStore.goals} loading={savingsStore.loading} onAdd={savingsStore.addGoal} onUpdate={savingsStore.updateGoal} onDelete={savingsStore.deleteGoal} onContribute={savingsStore.addContribution} />}
+        {view === "family"       && <FamilyExpenses uid={user?.uid} ledgerStore={ledgerStore} />}
         {view === "loans"        && <Loans loans={store.loans} onAdd={store.addLoan} onUpdate={store.updateLoan} onDelete={store.delLoan} />}
         {view === "debts"        && <Debts debts={store.debts} onAdd={store.addDebt} onUpdate={store.updateDebt} onDelete={store.delDebt} />}
         {view === "salary"       && <Salary salaries={store.salaries} onAdd={store.addSalary} onUpdate={store.updateSalary} onDelete={store.delSalary} actualIncome={store.actualIncome} onAddIncome={store.addActualIncome} onUpdateIncome={store.updateActualIncome} onDeleteIncome={store.delActualIncome} onBatchSeedIncome={store.batchAddActualIncome} />}

@@ -39,6 +39,36 @@ function monthsBetween(isoDate) {
   return (end.getFullYear() - now.getFullYear()) * 12 + (end.getMonth() - now.getMonth());
 }
 
+function timeAgo(ts) {
+  if (!ts) return null;
+  const ms   = typeof ts === "number" ? ts : ts.toMillis ? ts.toMillis() : ts.seconds * 1000;
+  const diff  = Date.now() - ms;
+  const mins  = Math.floor(diff / 60000);
+  const hours = Math.floor(diff / 3600000);
+  const days  = Math.floor(diff / 86400000);
+  if (mins  < 1)  return "just now";
+  if (mins  < 60) return `${mins}m ago`;
+  if (hours < 24) return `${hours}h ago`;
+  if (days  < 7)  return `${days}d ago`;
+  return new Date(ms).toLocaleDateString("en-PH", { month: "short", day: "numeric" });
+}
+
+// ── Eye icon (open / closed) ──────────────────────────────────────────────────
+function EyeIcon({ visible, size = 14 }) {
+  if (visible) return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+  );
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+      <line x1="1" y1="1" x2="23" y2="23"/>
+    </svg>
+  );
+}
+
 // ── Add / Edit modal ──────────────────────────────────────────────────────────
 function GoalModal({ open, initial, onClose, onSave }) {
   const blank = { name: "", targetAmount: "", savedAmount: "", targetDate: "", color: "emerald", icon: "🎯", note: "" };
@@ -180,7 +210,7 @@ function GoalModal({ open, initial, onClose, onSave }) {
 }
 
 // ── Individual goal card ──────────────────────────────────────────────────────
-function GoalCard({ goal, onEdit, onDelete, onContribute }) {
+function GoalCard({ goal, onEdit, onDelete, onContribute, visible, onToggle }) {
   const [contribInput, setContribInput] = useState("");
   const [adding, setAdding] = useState(false);
 
@@ -246,6 +276,13 @@ function GoalCard({ goal, onEdit, onDelete, onContribute }) {
             </span>
           )}
           <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+            {/* Eye toggle */}
+            <button onClick={(e) => { e.stopPropagation(); onToggle(); }} title={visible ? "Hide details" : "Show details"}
+              style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: "4px 5px", borderRadius: 6, lineHeight: 1, transition: "color .12s, background .12s" }}
+              onMouseEnter={(e) => { e.currentTarget.style.color = "var(--accent)"; e.currentTarget.style.background = "var(--accent-bg)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.color = "var(--muted)"; e.currentTarget.style.background = "none"; }}>
+              <EyeIcon visible={visible} size={13} />
+            </button>
             <button onClick={() => onEdit(goal)} title="Edit"
               style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: "4px 5px", borderRadius: 6, lineHeight: 1, transition: "color .12s, background .12s" }}
               onMouseEnter={(e) => { e.currentTarget.style.color = "var(--accent)"; e.currentTarget.style.background = "var(--accent-bg)"; }}
@@ -264,12 +301,12 @@ function GoalCard({ goal, onEdit, onDelete, onContribute }) {
         {/* Amounts */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
           <div>
-            <span style={{ fontWeight: 800, fontSize: 18, color: cp.accent }}>{money(saved)}</span>
+            <span style={{ fontWeight: 800, fontSize: 18, color: cp.accent }}>{visible ? money(saved) : "•••••"}</span>
             <span style={{ fontSize: 12, color: "var(--muted)", marginLeft: 4 }}>saved</span>
           </div>
           <div style={{ textAlign: "right" }}>
             <span style={{ fontSize: 12, color: "var(--muted)" }}>of </span>
-            <span style={{ fontWeight: 700, fontSize: 14, color: "var(--text)" }}>{money(target)}</span>
+            <span style={{ fontWeight: 700, fontSize: 14, color: "var(--text)" }}>{visible ? money(target) : "•••••"}</span>
           </div>
         </div>
 
@@ -277,7 +314,7 @@ function GoalCard({ goal, onEdit, onDelete, onContribute }) {
         <div style={{ position: "relative", height: 10, background: "var(--line)", borderRadius: 10, overflow: "hidden", marginBottom: 10 }}>
           <div style={{
             position: "absolute", left: 0, top: 0, bottom: 0,
-            width: `${pct}%`, borderRadius: 10,
+            width: visible ? `${pct}%` : "0%", borderRadius: 10,
             background: done ? "var(--good)" : cp.grad,
             transition: "width .6s cubic-bezier(.4,0,.2,1)",
           }} />
@@ -285,8 +322,10 @@ function GoalCard({ goal, onEdit, onDelete, onContribute }) {
 
         {/* Percentage + remaining */}
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--muted)", marginBottom: 12 }}>
-          <span style={{ fontWeight: 700, color: done ? "var(--good)" : cp.accent }}>{pct.toFixed(1)}% complete</span>
-          {!done && <span>{money(target - saved)} remaining</span>}
+          <span style={{ fontWeight: 700, color: done ? "var(--good)" : cp.accent }}>
+            {visible ? `${pct.toFixed(1)}% complete` : "•••"}
+          </span>
+          {!done && <span>{visible ? money(target - saved) : "•••••"} remaining</span>}
         </div>
 
         {/* Target date + projection */}
@@ -299,7 +338,7 @@ function GoalCard({ goal, onEdit, onDelete, onContribute }) {
           }}>
             <div>
               <div style={{ fontWeight: 600, color: "var(--text)" }}>🎯 {fmtDate(goal.targetDate)}</div>
-              {monthly !== null && !done && (
+              {monthly !== null && !done && visible && (
                 <div style={{ color: "var(--muted)", marginTop: 2 }}>
                   {money(monthly)}/mo needed
                 </div>
@@ -311,7 +350,7 @@ function GoalCard({ goal, onEdit, onDelete, onContribute }) {
                   {days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? "Due today!" : `${days}d left`}
                 </div>
               )}
-              {onTrack && !done && (
+              {onTrack && !done && visible && (
                 <div style={{ fontSize: 10, color: "var(--good)", fontWeight: 600, marginTop: 2 }}>on track</div>
               )}
             </div>
@@ -334,17 +373,30 @@ function GoalCard({ goal, onEdit, onDelete, onContribute }) {
             </button>
           </form>
         )}
+
+        {/* Last updated */}
+        {goal.updatedAt && (
+          <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 8, textAlign: "right" }}>
+            Updated {timeAgo(goal.updatedAt)}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-// ── Main component ────────────────────────────────────────────────────────────
 export default function SavingsGoals({ goals, loading, onAdd, onUpdate, onDelete, onContribute }) {
   const toast = useToast();
   const [modalOpen, setModalOpen]   = useState(false);
   const [editGoal,  setEditGoal]    = useState(null);
   const [delGoal,   setDelGoal]     = useState(null);
+
+  // ── Visibility (hidden by default) ─────────────────────────────────────────
+  const [showAll,  setShowAll]  = useState(false);
+  const [revealed, setRevealed] = useState({});
+  const isVisible  = (id) => showAll || !!revealed[id];
+  const toggleCard = (id) => setRevealed(p => ({ ...p, [id]: !p[id] }));
+  const toggleAll  = () => { setRevealed({}); setShowAll(p => !p); };
 
   // Sort: in-progress first by % complete desc, then done
   const sorted = useMemo(() => {
@@ -403,7 +455,13 @@ export default function SavingsGoals({ goals, loading, onAdd, onUpdate, onDelete
             Set targets, track contributions, and watch your progress grow.
           </p>
         </div>
-        <div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button className="btn secondary" onClick={toggleAll}
+            style={{ display: "flex", alignItems: "center", gap: 6 }}
+            title={showAll ? "Hide all values" : "Show all values"}>
+            <EyeIcon visible={showAll} size={14} />
+            {showAll ? "Hide all" : "Show all"}
+          </button>
           <button className="btn primary" onClick={() => { setEditGoal(null); setModalOpen(true); }}>
             <IconPlus size={14} /> New Goal
           </button>
@@ -416,13 +474,13 @@ export default function SavingsGoals({ goals, loading, onAdd, onUpdate, onDelete
           <div className="grid" style={{ marginBottom: 16 }}>
             <div className="card kpi kpi-accent">
               <div className="label">Total Saved</div>
-              <div className="value">{money(totalSaved)}</div>
+              <div className="value">{showAll ? money(totalSaved) : "₱•••••"}</div>
               <small>across {goals.length} goal{goals.length !== 1 ? "s" : ""}</small>
             </div>
             <div className="card kpi">
               <div className="label">Total Target</div>
-              <div className="value">{money(totalTarget)}</div>
-              <small>{overallPct.toFixed(1)}% overall progress</small>
+              <div className="value">{showAll ? money(totalTarget) : "₱•••••"}</div>
+              <small>{showAll ? `${overallPct.toFixed(1)}% overall` : "— overall"}</small>
             </div>
             <div className="card kpi">
               <div className="label">In Progress</div>
@@ -440,19 +498,21 @@ export default function SavingsGoals({ goals, loading, onAdd, onUpdate, onDelete
           <div className="card" style={{ padding: "14px 18px", marginBottom: 20 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
               <span style={{ fontWeight: 700, fontSize: 13 }}>Overall progress</span>
-              <span style={{ fontWeight: 800, fontSize: 13, color: "var(--accent)" }}>{overallPct.toFixed(1)}%</span>
+              <span style={{ fontWeight: 800, fontSize: 13, color: "var(--accent)" }}>
+                {showAll ? `${overallPct.toFixed(1)}%` : "•••"}
+              </span>
             </div>
             <div style={{ height: 12, background: "var(--line)", borderRadius: 12, overflow: "hidden" }}>
               <div style={{
                 height: "100%", borderRadius: 12,
                 background: "var(--accent-grad)",
-                width: `${overallPct}%`,
+                width: showAll ? `${overallPct}%` : "0%",
                 transition: "width .6s cubic-bezier(.4,0,.2,1)",
               }} />
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--muted)", marginTop: 5 }}>
-              <span>{money(totalSaved)} saved</span>
-              <span>{money(totalTarget - totalSaved)} remaining</span>
+              <span>{showAll ? money(totalSaved) : "•••••"} saved</span>
+              <span>{showAll ? money(totalTarget - totalSaved) : "•••••"} remaining</span>
             </div>
           </div>
         </>
@@ -468,6 +528,8 @@ export default function SavingsGoals({ goals, loading, onAdd, onUpdate, onDelete
               onEdit={(g) => { setEditGoal(g); setModalOpen(true); }}
               onDelete={setDelGoal}
               onContribute={onContribute}
+              visible={isVisible(goal.id)}
+              onToggle={() => toggleCard(goal.id)}
             />
           ))}
         </div>

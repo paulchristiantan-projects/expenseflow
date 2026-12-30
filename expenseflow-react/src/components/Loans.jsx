@@ -10,6 +10,21 @@ function currentMonthKey() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+// ─── Eye icon ─────────────────────────────────────────────────────────────────
+function EyeIcon({ visible, size = 14 }) {
+  if (visible) return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>
+    </svg>
+  );
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+      <line x1="1" y1="1" x2="23" y2="23"/>
+    </svg>
+  );
+}
+
 function LoanModal({ initial, onSave, onClose }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [lender, setLender] = useState(initial?.lender ?? "");
@@ -93,7 +108,7 @@ function LoanModal({ initial, onSave, onClose }) {
   );
 }
 
-function LoanCard({ loan, refMonth, onEdit, onDelete }) {
+function LoanCard({ loan, refMonth, onEdit, onDelete, showAll }) {
   const p = loanProgress(loan, refMonth);
   const status = p.done ? { label: "Paid off", color: "var(--good)", bg: "var(--good-bg)" }
     : p.notStarted ? { label: "Not started", color: "var(--muted)", bg: "var(--accent-bg)" }
@@ -118,7 +133,7 @@ function LoanCard({ loan, refMonth, onEdit, onDelete }) {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ fontSize: 13, color: "var(--muted)" }}>{money(loan.monthlyAmount)}/mo</span>
+        <span style={{ fontSize: 13, color: "var(--muted)" }}>{showAll ? `${money(loan.monthlyAmount)}/mo` : "•••••/mo"}</span>
         <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 20, color: status.color, background: status.bg }}>
           {status.label}
         </span>
@@ -138,11 +153,11 @@ function LoanCard({ loan, refMonth, onEdit, onDelete }) {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
         <div>
           <div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 600 }}>Remaining</div>
-          <div style={{ fontWeight: 800, fontSize: 16, color: "var(--accent)" }}>{money(p.remainingAmount)}</div>
+          <div style={{ fontWeight: 800, fontSize: 16, color: "var(--accent)" }}>{showAll ? money(p.remainingAmount) : "•••••"}</div>
         </div>
         <div style={{ textAlign: "right" }}>
           <div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 600 }}>Paid / Total</div>
-          <div style={{ fontWeight: 700, fontSize: 14 }}>{money(p.paidAmount)} / {money(p.totalAmount)}</div>
+          <div style={{ fontWeight: 700, fontSize: 14 }}>{showAll ? `${money(p.paidAmount)} / ${money(p.totalAmount)}` : "••••• / •••••"}</div>
         </div>
       </div>
     </div>
@@ -153,6 +168,7 @@ export default function Loans({ loans, onAdd, onUpdate, onDelete }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [showAll, setShowAll] = useState(false);
   const toast = useToast();
   const refMonth = currentMonthKey();
 
@@ -196,7 +212,14 @@ export default function Loans({ loans, onAdd, onUpdate, onDelete }) {
             Track payoff progress, months left, and remaining balance.
           </p>
         </div>
-        <button className="btn primary" onClick={openAdd}><IconPlus /> Add loan</button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button className="btn secondary" onClick={() => setShowAll(p => !p)}
+            style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <EyeIcon visible={showAll} size={14} />
+            {showAll ? "Hide all" : "Show all"}
+          </button>
+          <button className="btn primary" onClick={openAdd}><IconPlus /> Add loan</button>
+        </div>
       </div>
 
       {/* Summary */}
@@ -204,12 +227,12 @@ export default function Loans({ loans, onAdd, onUpdate, onDelete }) {
         <div className="grid-3" style={{ marginBottom: 18 }}>
           <div className="card kpi kpi-accent">
             <div className="label">Total remaining</div>
-            <div className="value">{money(totals.remaining)}</div>
+            <div className="value">{showAll ? money(totals.remaining) : "₱•••••"}</div>
             <small>across all loans</small>
           </div>
           <div className="card kpi">
             <div className="label">Monthly commitment</div>
-            <div className="value">{money(totals.monthlyActive)}</div>
+            <div className="value">{showAll ? money(totals.monthlyActive) : "₱•••••"}</div>
             <small>active this month</small>
           </div>
           <div className="card kpi">
@@ -231,7 +254,7 @@ export default function Loans({ loans, onAdd, onUpdate, onDelete }) {
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(300px,100%), 1fr))", gap: 15 }}>
           {sorted.map((l) => (
-            <LoanCard key={l.id} loan={l} refMonth={refMonth} onEdit={openEdit} onDelete={setPendingDelete} />
+            <LoanCard key={l.id} loan={l} refMonth={refMonth} onEdit={openEdit} onDelete={setPendingDelete} showAll={showAll} />
           ))}
         </div>
       )}

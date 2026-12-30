@@ -576,6 +576,65 @@ service cloud.firestore {
                     && request.resource.data.savedAmount >= 0;
     }
 
+    // --- Family Member's Ledger ---
+    // familyLedgers: one doc per named ledger, owned by the user.
+    match /familyLedgers/{id} {
+      allow read, delete: if ownsExisting('uid');
+      allow create: if isOwnerField('uid')
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.name.size() <= 60;
+      allow update: if ownsExisting('uid')
+                    && ownerUnchanged('uid')
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.name.size() <= 60;
+    }
+
+    // familyExpenses: individual expense entries scoped by ledgerId.
+    match /familyExpenses/{id} {
+      allow read, delete: if ownsExisting('uid');
+      allow create: if isOwnerField('uid')
+                    && request.resource.data.month is string
+                    && request.resource.data.month.size() == 7
+                    && request.resource.data.description is string
+                    && request.resource.data.description.size() > 0
+                    && request.resource.data.description.size() <= 200
+                    && (request.resource.data.amount == null
+                        || (request.resource.data.amount is number
+                            && request.resource.data.amount >= 0
+                            && request.resource.data.amount <= 100000000))
+                    && (!('note' in request.resource.data)
+                        || request.resource.data.note is string);
+      allow update: if ownsExisting('uid')
+                    && ownerUnchanged('uid')
+                    && request.resource.data.description is string
+                    && request.resource.data.description.size() > 0
+                    && request.resource.data.description.size() <= 200
+                    && (request.resource.data.amount == null
+                        || (request.resource.data.amount is number
+                            && request.resource.data.amount >= 0
+                            && request.resource.data.amount <= 100000000))
+                    && (!('note' in request.resource.data)
+                        || request.resource.data.note is string);
+    }
+
+    // familyExpenseMonths: per-month metadata (extra notes, keyed uid_YYYY-MM).
+    match /familyExpenseMonths/{id} {
+      allow read, delete: if ownsExisting('uid');
+      allow create: if isOwnerField('uid')
+                    && request.resource.data.month is string
+                    && request.resource.data.month.size() == 7
+                    && (!('extraNote' in request.resource.data)
+                        || (request.resource.data.extraNote is string
+                            && request.resource.data.extraNote.size() <= 2000));
+      allow update: if ownsExisting('uid')
+                    && ownerUnchanged('uid')
+                    && (!('extraNote' in request.resource.data)
+                        || (request.resource.data.extraNote is string
+                            && request.resource.data.extraNote.size() <= 2000));
+    }
+
     // --- Default deny ---
     match /{document=**} {
       allow read, write: if false;
